@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "invest-ai"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+  "sqlalchemy>=2.0", "alembic", "psycopg[binary]", "pydantic-settings",
+  "httpx", "tenacity", "yfinance", "pandas", "numpy", "scipy",
+  "beautifulsoup4", "lxml", "rapidfuzz", "boto3", "anthropic",
+  "typer", "rich", "streamlit", "plotly",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "pytest-cov", "respx", "moto[s3]", "ruff", "mypy", "pre-commit", "pandas-stubs"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

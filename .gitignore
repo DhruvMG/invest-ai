@@ -1,0 +1,28 @@
+# Virtual environment
+.venv/
+
+# Secrets: never commit API keys
+.env
+
+# Downloaded filings and local storage
+data/
+
+# Python build and cache files
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Test and tool caches
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# Editor and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
