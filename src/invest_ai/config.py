@@ -1,0 +1,61 @@
+"""Application settings.
+
+Settings come only from environment variables: a `.env` file locally, Streamlit
+secrets (copied into the environment at start-up) when deployed. Nothing is
+required at import time, so the package loads and unit tests run with no keys
+or database (as in CI); code that needs a value checks for it and fails with a
+clear message.
+"""
+
+from functools import lru_cache
+
+from pydantic import SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class MissingSettingError(RuntimeError):
+    """A setting needed for the current operation is not configured."""
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    # Database (Neon). Use the direct (non-pooled) connection string with
+    # postgresql+psycopg:// and sslmode=require. DATABASE_URL is the Neon `dev`
+    # branch locally and `production` when deployed; TEST_DATABASE_URL is the
+    # `test` branch, used only by integration tests.
+    database_url: str | None = None
+    test_database_url: str | None = None
+
+    # Object storage (S3)
+    aws_access_key_id: SecretStr | None = None
+    aws_secret_access_key: SecretStr | None = None
+    aws_region: str = "ap-southeast-1"
+    s3_bucket: str | None = None
+    s3_prefix: str = "dev/"
+
+    # Data sources
+    sec_user_agent: str | None = None
+    fred_api_key: SecretStr | None = None
+
+    # LLM
+    anthropic_api_key: SecretStr | None = None
+    llm_model: str = "claude-haiku-5-5"
+    llm_temperature: float = 0.0
+    llm_daily_budget_usd: float = 1.0
+
+    # App
+    app_access_code: SecretStr | None = None
+
+    def require_database_url(self) -> str:
+        if not self.database_url:
+            raise MissingSettingError(
+                "DATABASE_URL is not set. Put the Neon connection string in .env."
+            )
+        return self.database_url
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Return the process-wide settings, loaded once."""
+    return Settings()

@@ -20,7 +20,10 @@ invest-ai: a proof-of-concept US stock research tool. A user enters a name or ti
 - Windows, PowerShell. Python 3.12+ in a venv at `.venv`.
 - Packaging is pip + venv with `pyproject.toml` (setuptools). Do not use uv, Poetry or pipenv.
 - Install: `pip install -e ".[dev]"`
-- Local Postgres 17 via `docker compose up -d`. Integration tests use it. Never use SQLite.
+- No Docker on this machine. Do not create `docker-compose.yml` or Dockerfiles, and do not suggest Docker.
+- Database: PostgreSQL 17 on Neon. Local work uses the `dev` branch (`DATABASE_URL`); integration tests use the `test` branch (`TEST_DATABASE_URL`); the deployed app uses `production`. CI uses a Postgres service container on GitHub's runners. Never use SQLite.
+- Tests must refuse to run if `TEST_DATABASE_URL` is missing or equal to `DATABASE_URL`.
+- Connect with `sslmode=require` and `pool_pre_ping=True`, and retry the first connection (Neon pauses idle databases). Alembic uses the direct, non-pooled connection string.
 - Files go to a real AWS S3 bucket (config: `S3_BUCKET`, `S3_PREFIX`). Tests use moto and must never touch the real bucket.
 
 ## Commands
@@ -48,5 +51,5 @@ Run ruff, mypy and pytest before saying a task is finished.
 - SEC requests always send the `SEC_USER_AGENT` header and stay at or below 10 requests/second.
 - LLM calls: default model `claude-haiku-5-5`, temperature 0, structured output via tool use. Cache every result in `research_outputs`. Respect the daily spend cap.
 - The LLM never does valuation maths and never gives buy/sell/hold opinions. Every factual claim needs a verified citation.
-- Do not run commands that delete data, drop tables, or touch the production database or the `prod/` S3 prefix unless I ask in this session.
+- Do not run commands that delete data, drop tables, or touch the Neon `production` branch or the `prod/` S3 prefix unless I ask in this session.
 - Every user-facing output includes: "For educational purposes only. Not investment advice."

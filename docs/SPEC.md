@@ -32,7 +32,7 @@ The system is a pipeline of four modules: resolve, ingest, value, research. They
        v                v                v                v
  +--------------------------------------------------------------+
  | Shared storage                                               |
- | Postgres: companies, financials, valuation runs, LLM cache   |
+ | Postgres (Neon): companies, financials, valuations, LLM cache|
  | AWS S3: raw filings and extracted text                       |
  +--------------------------------------------------------------+
 ```
@@ -43,7 +43,7 @@ Only Ingest talks to the free data sources and only Research talks to the LLM; V
 | --- | --- | --- |
 | Language | Python 3.12+ | Your base language; type hints throughout |
 | Packaging | pip + venv, `pyproject.toml` (setuptools); install with `pip install -e ".[dev]"` | Standard tools, nothing extra to install. Do not use uv, Poetry or pipenv |
-| Database | PostgreSQL 17 everywhere: Docker locally and in CI, Neon (managed Postgres) when deployed | Same engine in every environment; JSONB for raw payloads. No SQLite |
+| Database | PostgreSQL 17 on Neon (managed Postgres): `dev` and `test` branches for local work, `production` for the deployed app; a Postgres service container in CI. No Docker | Same engine in every environment; JSONB for raw payloads. No SQLite |
 | ORM + migrations | SQLAlchemy 2.0 + Alembic | Standard, typed, versioned schema |
 | Object storage | One private AWS S3 bucket in every environment; moto in tests | Real cloud storage from day one; tests stay offline |
 | HTTP | httpx, with retries and rate limiting | SEC asks for at most 10 requests/second |
@@ -60,7 +60,7 @@ Only Ingest talks to the free data sources and only Research talks to the LLM; V
 ```
 invest-ai/
   pyproject.toml
-  docker-compose.yml        # postgres for local dev and integration tests
+  alembic.ini
   .env.example
   alembic/                  # migrations
   src/invest_ai/
@@ -168,6 +168,15 @@ text/{cik}/{accession}.txt
 - Never use your AWS root account keys.
 - Set an AWS Budgets alert (e.g. at $5/month) so unexpected costs show up early.
 - Code reads the bucket name and prefix from config. Tests use moto, so they never touch the real bucket.
+
+**Neon setup** (one project, created before milestone 1)
+
+- Region: AWS Asia Pacific (Singapore), `ap-southeast-1`, because development happens in Singapore. Put the S3 bucket in the same region. The SEC and Streamlit Community Cloud are in the US, so ingestion and the deployed app add some network latency per query; that’s acceptable for a POC.
+- Three branches: `production` (the deployed app only), `dev` (local development, `DATABASE_URL`) and `test` (local integration tests, `TEST_DATABASE_URL`). Reset `test` from its parent in the Neon console whenever it gets messy.
+- Connection strings use `postgresql+psycopg://` and `sslmode=require`. Alembic uses the direct (non-pooled) connection string.
+- The app and tests connect with `pool_pre_ping=True` and retry the first connection, because Neon pauses idle databases and takes a moment to wake.
+- Tests refuse to run if `TEST_DATABASE_URL` is missing or equals `DATABASE_URL`, so they can never wipe dev or production data.
+- All branches share the project’s free compute allowance. Unit tests don’t touch the database, so most test runs cost nothing.
 
 **XBRL normalisation (`financials/xbrl_mapping.py`)**
 
@@ -489,7 +498,7 @@ The CLI covers every step, for development and testing. The Streamlit app is the
 
 The valuation maths is tested against hand-computed answers to the cent. Everything that touches the network is tested offline against saved fixtures. CI runs with no API keys and no internet.
 
-**Test database:** unit tests use no database. Integration tests run against PostgreSQL 17: the Docker container locally, a Postgres service container in GitHub Actions. Each test runs in a transaction that is rolled back. SQLite is not used anywhere.
+**Test database:** unit tests use no database. Integration tests run against PostgreSQL 17: the Neon `test` branch locally (`TEST_DATABASE_URL`), a Postgres service container in GitHub Actions. Each test runs in a transaction that is rolled back. SQLite is not used anywhere.
 
 **Golden valuation tests** (assert to 2 decimal places unless stated)
 
@@ -547,7 +556,7 @@ Recompute V2–V8 independently in a spreadsheet before handing this to Claude C
 
 Build in nine milestones, one prompt each. Give Claude Code this spec plus one milestone at a time, and don’t start the next until the current one’s tests pass. Valuation comes before the LLM work because research depends on it, and pure maths is the easiest part to verify.
 
-1. **Skeleton:** `pyproject.toml` (setuptools, pip + venv), src layout, config, docker-compose (Postgres), Alembic, ruff/mypy/pytest, GitHub Actions with a Postgres service container. *Done when:* `pytest` runs an empty suite in CI.
+1. **Skeleton:** `pyproject.toml` (setuptools, pip + venv), src layout, config, Neon connection settings (`DATABASE_URL`, `TEST_DATABASE_URL`), Alembic, ruff/mypy/pytest, GitHub Actions with a Postgres service container. *Done when:* `pytest` runs an empty suite in CI.
 2. **Valuation core:** dataclasses, WACC, DCF, reverse DCF, multiples, DDM, justified P/B, scenarios, sensitivity. Pure functions, no I/O. *Done when:* golden tests V1–V9 pass.
 3. **Routing:** company type, data-quality checks, `RoutingDecision`. *Done when:* all routing tests pass.
 4. **SEC sources and XBRL normalisation:** rate-limited client, resolver, companyfacts mapping, period rules. *Done when:* the 5 fixture companies normalise correctly offline.
@@ -586,7 +595,7 @@ Free-plan limits change. Check them again when you deploy.
 
 **Deployment steps**
 
-1. Create a Neon project in an AWS region, and use the same region for the S3 bucket. Copy the connection string, with `sslmode=require`.
+1. Use the Neon project's `production` branch, set up before milestone 1. Copy its connection string, with `sslmode=require`.
 2. From your machine, run `alembic upgrade head` with `DATABASE_URL` pointing at Neon. Migrations never run automatically when the app starts.
 3. Pre-load the 5 demo companies against the production database and the `prod/` S3 prefix: `invest-ai ingest`, then `invest-ai research --batch` (Message Batches API, half price).
 4. In Streamlit Community Cloud, connect the GitHub repo, set the main file to `app/streamlit_app.py` and Python to 3.12. Add a `requirements.txt` containing `.` so the package installs from `pyproject.toml`; confirm this works on the first deploy.
@@ -617,6 +626,8 @@ These go in the README as-is. Stating them plainly is part of what makes the pro
 - Yahoo often throttles cloud servers, so the deployed app may show a stored price with its date instead of a live one.
 - The free hosting sleeps after 12 hours without visits; the first visit after that is slow.
 - Haiku 5.5 is the cheapest model, not the strongest. The citation check catches unsupported claims, but summaries may be less nuanced than a larger model’s.
+- Local development uses a cloud database (Neon), so it needs internet, and each query has some network latency.
+- The database and S3 bucket are in Singapore (`ap-southeast-1`) while Streamlit Community Cloud runs in the US, so the deployed app pays cross-Pacific latency on every query.
 
 **Decisions**
 
