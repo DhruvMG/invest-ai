@@ -8,6 +8,7 @@ clear message.
 """
 
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -46,6 +47,8 @@ class Settings(BaseSettings):
 
     # App
     app_access_code: SecretStr | None = None
+    # Local cache for small downloads such as SEC company_tickers.json (gitignored)
+    cache_dir: Path = Path(".cache")
 
     def require_database_url(self) -> str:
         if not self.database_url:
@@ -53,6 +56,14 @@ class Settings(BaseSettings):
                 "DATABASE_URL is not set. Put the Neon connection string in .env."
             )
         return self.database_url
+
+    def require_sec_user_agent(self) -> str:
+        if not self.sec_user_agent:
+            raise MissingSettingError(
+                "SEC_USER_AGENT is not set. The SEC requires a name and email, "
+                'e.g. SEC_USER_AGENT="Jane Doe jane@example.com" in .env.'
+            )
+        return self.sec_user_agent
 
 
 @lru_cache(maxsize=1)

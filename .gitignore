@@ -6,6 +6,7 @@
 
 # Downloaded filings and local storage
 data/
+.cache/
 
 # Python build and cache files
 __pycache__/
