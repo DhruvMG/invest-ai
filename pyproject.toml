@@ -47,3 +47,8 @@ plugins = ["pydantic.mypy"]
 [[tool.mypy.overrides]]
 module = "invest_ai.valuation.*"
 strict = true
+
+# No type stubs installed for scipy (scipy-stubs would be a new dev dependency).
+[[tool.mypy.overrides]]
+module = ["scipy", "scipy.*"]
+ignore_missing_imports = true
