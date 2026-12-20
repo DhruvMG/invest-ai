@@ -9,7 +9,7 @@ from enum import StrEnum
 import numpy as np
 
 from invest_ai.valuation.assumptions import ValuationDefaults
-from invest_ai.valuation.types import CompanyInputs, MethodResult
+from invest_ai.valuation.types import CompanyInputs, MethodName, MethodResult
 
 
 class Multiple(StrEnum):
@@ -101,7 +101,7 @@ def multiple_method(
 ) -> MethodResult:
     """Low/base/high = 25th/50th/75th percentile of peer multiples, as prices."""
     d = defaults or ValuationDefaults()
-    method = f"peer_{kind.value}"
+    method = MethodName(f"peer_{kind.value}")
     metric = _company_metric(kind, company)
     if metric is None:
         return MethodResult.not_applicable(method, f"{METRIC_NAMES[kind]} is not available")

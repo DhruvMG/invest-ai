@@ -11,9 +11,9 @@ from invest_ai.valuation.assumptions import (
     check_spread,
 )
 from invest_ai.valuation.scenarios import DcfScenario, dcf_scenarios, sensitivity_axes
-from invest_ai.valuation.types import CompanyInputs, InvalidAssumptions, MethodResult
+from invest_ai.valuation.types import CompanyInputs, InvalidAssumptions, MethodName, MethodResult
 
-METHOD = "dcf"
+METHOD = MethodName.DCF
 DEFAULTS = ValuationDefaults()
 
 

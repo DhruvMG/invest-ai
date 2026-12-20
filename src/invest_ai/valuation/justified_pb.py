@@ -9,9 +9,9 @@ from invest_ai.valuation.assumptions import (
     sustainable_growth,
 )
 from invest_ai.valuation.multiples import NEGATIVE_BOOK_REASON
-from invest_ai.valuation.types import CompanyInputs, InvalidAssumptions, MethodResult
+from invest_ai.valuation.types import CompanyInputs, InvalidAssumptions, MethodName, MethodResult
 
-METHOD = "justified_pb"
+METHOD = MethodName.JUSTIFIED_PB
 DEFAULTS = ValuationDefaults()
 
 

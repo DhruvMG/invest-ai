@@ -28,6 +28,19 @@ class AssumedValue:
     note: str = ""
 
 
+class MethodName(StrEnum):
+    """Every valuation method, in display order. Shared by routing and the methods."""
+
+    DCF = "dcf"
+    REVERSE_DCF = "reverse_dcf"
+    PEER_PE = "peer_pe"
+    PEER_EV_EBITDA = "peer_ev_ebitda"
+    PEER_EV_SALES = "peer_ev_sales"
+    PEER_PB = "peer_pb"
+    DDM = "ddm"
+    JUSTIFIED_PB = "justified_pb"
+
+
 Status = Literal["ok", "not_applicable"]
 
 

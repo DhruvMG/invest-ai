@@ -10,9 +10,9 @@ from invest_ai.valuation.assumptions import (
     check_spread,
     sustainable_growth,
 )
-from invest_ai.valuation.types import CompanyInputs, InvalidAssumptions, MethodResult
+from invest_ai.valuation.types import CompanyInputs, InvalidAssumptions, MethodName, MethodResult
 
-METHOD = "ddm"
+METHOD = MethodName.DDM
 DEFAULTS = ValuationDefaults()
 
 

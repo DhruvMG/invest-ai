@@ -76,6 +76,13 @@ class ValuationDefaults:
     jpb_roe_shift: float = 0.02
     jpb_ke_shift: float = 0.01
 
+    # Routing data-quality checks
+    min_history_years: int = 3
+    negative_fcf_window: int = 3
+    negative_fcf_min_years: int = 2
+    ddm_dividend_years: int = 5
+    ddm_payout_bounds: tuple[float, float] = (0.30, 1.00)
+
 
 @dataclass(frozen=True)
 class Assumptions:
