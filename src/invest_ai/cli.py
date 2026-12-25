@@ -74,6 +74,15 @@ def value(
     ticker: str,
     erp: float | None = typer.Option(None, "--erp", help="Equity risk premium, e.g. 0.055."),
     g_terminal: float | None = typer.Option(None, "--gT", help="Terminal growth, e.g. 0.02."),
+    ke: float | None = typer.Option(
+        None, "--ke", help="Cost of equity, e.g. 0.09; replaces rf + beta x ERP."
+    ),
+    growth_adj: float | None = typer.Option(
+        None, "--growth-adj", help="Added to starting growth, e.g. 0.02 for +2 pp."
+    ),
+    margin_mult: float | None = typer.Option(
+        None, "--margin-mult", help="Multiplies the FCFF margin, e.g. 1.1."
+    ),
     peers: str | None = typer.Option(
         None, "--peers", help="Comma-separated peer tickers; ingested without documents."
     ),
@@ -92,7 +101,17 @@ def value(
     try:
         with console.status(f"Valuing {ticker.upper()}..."):
             run, run_id = run_value(
-                ticker, deps, date.today(), Overrides(erp=erp, g_terminal=g_terminal), peer_list
+                ticker,
+                deps,
+                date.today(),
+                Overrides(
+                    erp=erp,
+                    g_terminal=g_terminal,
+                    cost_of_equity=ke,
+                    growth_adj=growth_adj,
+                    margin_mult=margin_mult,
+                ),
+                peer_list,
             )
     except (NotIngestedError, InvalidAssumptions) as exc:
         console.print(f"[red]{exc}[/red]")
@@ -168,6 +187,60 @@ def research(
         console.print(f"[red]{report.stopped}[/red]")
     if show:
         _print_research(report.ticker)
+    console.print(f"[dim]{DISCLAIMER}[/dim]")
+
+
+@app.command()
+def report(
+    ticker: str,
+    out: str | None = typer.Option(None, "--out", help="Output file (default TICKER_report.md)."),
+    stored: bool = typer.Option(
+        False, "--stored", help="Use stored data only: no ingestion, valuation run or LLM calls."
+    ),
+) -> None:
+    """Write a Markdown report: valuation, research and every citation."""
+    from datetime import date
+
+    from invest_ai.ingestion.service import IngestError, default_deps
+    from invest_ai.ingestion.valuation_inputs import NotIngestedError
+    from invest_ai.presentation.markdown import render
+    from invest_ai.presentation.pipeline import refresh_company
+    from invest_ai.presentation.view import load_view
+    from invest_ai.research.llm import AnthropicBackend, LlmError
+
+    deps = default_deps()
+    today = date.today()
+    try:
+        if not stored:
+            with console.status(f"Updating {ticker.upper()}...") as status:
+                result = refresh_company(
+                    ticker,
+                    deps,
+                    AnthropicBackend(),
+                    today,
+                    on_stage=lambda s: status.update(f"{ticker.upper()}: {s}..."),
+                )
+            fetched = [s.step for s in result.ingest.steps if s.action == "fetched"]
+            console.print(f"Ingestion: {'fetched ' + ', '.join(fetched) if fetched else 'cached'}")
+            if result.research is not None:
+                st = result.research.stats
+                console.print(
+                    f"Research: {st.calls} new LLM calls, {st.reused} reused, "
+                    f"cost ${st.cost_usd:.4f}"
+                )
+                if result.research.stopped:
+                    console.print(f"[red]{result.research.stopped}[/red]")
+        with deps.session_factory() as session:
+            view = load_view(session, deps.storage, ticker, today)
+    except (IngestError, NotIngestedError, LlmError, ValueError) as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1) from None
+    finally:
+        deps.sec.close()
+
+    path = Path(out or f"{view.ticker}_report.md")
+    path.write_text(render(view), encoding="utf-8")
+    console.print(f"Wrote {path}")
     console.print(f"[dim]{DISCLAIMER}[/dim]")
 
 

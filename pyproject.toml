@@ -59,6 +59,11 @@ strict = true
 module = ["scipy", "scipy.*"]
 ignore_missing_imports = true
 
+# Plotly ships without type information.
+[[tool.mypy.overrides]]
+module = ["plotly", "plotly.*"]
+ignore_missing_imports = true
+
 # No type information shipped with these, and their stub packages would be new
 # dev dependencies.
 [[tool.mypy.overrides]]

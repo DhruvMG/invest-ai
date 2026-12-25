@@ -279,6 +279,8 @@ WACC = \frac{E}{D+E} K_e + \frac{D}{D+E} K_d (1 - t)
 
 E = market cap (price × diluted shares). D = book total debt. Returns are simple monthly returns from adjusted closes.
 
+The user can set Ke directly (the required return on equity) instead of building it from ERP. The override then replaces rf + β × ERP everywhere: the DDM and justified P/B discount at it, and WACC is recomputed from it. ERP is not used while Ke is overridden, and Ke must exceed terminal growth by the minimum spread.
+
 ### 2. DCF (free cash flow to the firm)
 
 Project revenue and a margin, not FCF directly.
@@ -488,7 +490,7 @@ The CLI covers every step, for development and testing. The Streamlit app is the
 | --- | --- |
 | `invest-ai resolve "apple"` | Shows the top 5 matches with CIK and exchange |
 | `invest-ai ingest AAPL [--refresh]` | Runs ingestion, showing each step and what was cached vs fetched |
-| `invest-ai value AAPL [--erp 0.055] [--gT 0.02]` | Runs valuation with optional overrides; prints the summary table |
+| `invest-ai value AAPL [--erp 0.055] [--ke 0.09] [--gT 0.02] [--growth-adj 0.02] [--margin-mult 1.1]` | Runs valuation with optional overrides; prints the summary table |
 | `invest-ai research AAPL [--only peers]` \[--batch\] | Runs the LLM research tasks; prints citation-check rates and token cost |
 | `invest-ai report AAPL --out report.md` | Writes a Markdown report with everything above |
 | `invest-ai db upgrade` | Runs Alembic migrations |
@@ -497,7 +499,7 @@ The CLI covers every step, for development and testing. The Streamlit app is the
 
 1. A search box. Matches appear as a list to confirm.
 2. An ingestion progress panel that polls `ingestion_jobs`.
-3. A **Valuation** tab: football-field chart (Plotly), reverse DCF sentence, scenario table, sensitivity heatmap, assumptions table. A sidebar has sliders for ERP, terminal growth and the growth/margin adjustments, which re-run the pure valuation functions instantly.
+3. A **Valuation** tab: football-field chart (Plotly), reverse DCF sentence, scenario table, sensitivity heatmap, assumptions table. A sidebar has sliders for ERP, cost of equity (the required return; setting it disables the ERP slider), terminal growth and the growth/margin adjustments, which re-run the pure valuation functions instantly. Slider results are not saved.
 4. A **Research** tab: business profile, peer table (with reasons and sources), risk-factor changes, management themes. Each claim has an expandable citation showing the quote and a link to the filing on sec.gov.
 5. A footer with the disclaimer, data sources and data as-of dates.
 

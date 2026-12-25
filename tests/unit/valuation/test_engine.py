@@ -169,6 +169,61 @@ def test_user_overrides() -> None:
     assert run.assumptions.g_terminal.value == 0.02
 
 
+def test_cost_of_equity_override_drives_ddm_and_wacc() -> None:
+    base = run_valuation(inputs("KO"))
+    # The fixture's computed Ke is 4.5% + 1.1 x 5% = 10%; override it with 12%.
+    run = run_valuation(inputs("KO", overrides=Overrides(cost_of_equity=0.12)))
+    a = run.assumptions
+
+    assert a.cost_of_equity.value == 0.12
+    assert a.cost_of_equity.source is Source.USER_OVERRIDE
+    assert a.wacc.value > base.assumptions.wacc.value  # WACC is recomputed from Ke
+    ddm, base_ddm = method(run, M.DDM), method(base, M.DDM)
+    assert ddm.details["discount_rate"] == 0.12
+    assert ddm.base is not None and base_ddm.base is not None and ddm.base < base_ddm.base
+
+
+def test_cost_of_equity_override_replaces_the_erp_build_up() -> None:
+    run = run_valuation(inputs("KO", overrides=Overrides(erp=0.08, cost_of_equity=0.09)))
+
+    assert run.assumptions.cost_of_equity.value == 0.09
+    assert "ERP not used" in run.assumptions.cost_of_equity.note
+
+
+def test_cost_of_equity_must_exceed_terminal_growth() -> None:
+    with pytest.raises(InvalidAssumptions, match="cost of equity"):
+        run_valuation(inputs("KO", overrides=Overrides(cost_of_equity=0.02)))
+
+
+def test_growth_and_margin_adjustments() -> None:
+    base = run_valuation(inputs("KO")).assumptions
+    run = run_valuation(inputs("KO", overrides=Overrides(growth_adj=0.02, margin_mult=1.1)))
+    a = run.assumptions
+
+    assert base.starting_growth is not None and base.fcff_margin is not None
+    assert a.starting_growth is not None and a.fcff_margin is not None
+    assert a.starting_growth.value == pytest.approx(base.starting_growth.value + 0.02)
+    assert a.starting_growth.source is Source.USER_OVERRIDE
+    assert a.fcff_margin.value == pytest.approx(base.fcff_margin.value * 1.1)
+    assert a.fcff_margin.source is Source.USER_OVERRIDE
+    adjusted, default = method(run, M.DCF).base, method(run_valuation(inputs("KO")), M.DCF).base
+    assert adjusted is not None and default is not None and adjusted > default
+
+
+def test_growth_adjustment_stays_within_scenario_bounds() -> None:
+    run = run_valuation(inputs("KO", overrides=Overrides(growth_adj=0.50)))
+
+    assert run.assumptions.starting_growth is not None
+    assert run.assumptions.starting_growth.value == 0.30
+
+
+def test_zero_adjustments_change_nothing() -> None:
+    run = run_valuation(inputs("KO", overrides=Overrides(growth_adj=0.0, margin_mult=1.0)))
+
+    assert run.assumptions.starting_growth is not None
+    assert run.assumptions.starting_growth.source is Source.COMPUTED
+
+
 def test_terminal_growth_above_rf_is_rejected() -> None:
     with pytest.raises(InvalidAssumptions, match="must not exceed the risk-free rate"):
         run_valuation(inputs("KO", overrides=Overrides(g_terminal=0.05)))

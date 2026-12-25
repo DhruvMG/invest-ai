@@ -71,6 +71,9 @@ class MarketInputs:
 class Overrides:
     erp: float | None = None
     g_terminal: float | None = None
+    cost_of_equity: float | None = None  # replaces rf + beta x ERP (ERP then unused)
+    growth_adj: float | None = None  # added to starting growth g1, e.g. 0.02 = +2 pp
+    margin_mult: float | None = None  # multiplies the FCFF margin, e.g. 1.1
 
 
 @dataclass(frozen=True)
@@ -341,6 +344,23 @@ def _tax(ctx: _Context) -> AssumedValue:
     return A.tax_rate(s[str(L.PRETAX_INCOME)], s[str(L.INCOME_TAX)], ctx.d)
 
 
+def _adjust_growth(
+    g1: AssumedValue | None, o: Overrides, d: A.ValuationDefaults
+) -> AssumedValue | None:
+    if g1 is None or not o.growth_adj:
+        return g1
+    value = min(max(g1.value + o.growth_adj, d.scenario_g1_floor), d.scenario_g1_cap)
+    note = f"computed {g1.value:.2%} {o.growth_adj * 100:+.1f} pp (user adjustment)"
+    return AssumedValue(value, Source.USER_OVERRIDE, note)
+
+
+def _adjust_margin(m: AssumedValue | None, o: Overrides) -> AssumedValue | None:
+    if m is None or o.margin_mult is None or o.margin_mult == 1.0:
+        return m
+    note = f"computed {m.value:.2%} x {o.margin_mult:.2f} (user adjustment)"
+    return AssumedValue(m.value * o.margin_mult, Source.USER_OVERRIDE, note)
+
+
 def _assumptions(
     ctx: _Context, shares: float | None, debt: float, pre_profit_hint: bool
 ) -> A.Assumptions:
@@ -358,9 +378,14 @@ def _assumptions(
     else:
         source = Source.DEFAULT if mkt.beta_is_default else Source.COMPUTED
         beta = AssumedValue(mkt.beta, source, mkt.beta_note or "stored beta")
-    ke = AssumedValue(
-        cost_of_equity(rf.value, beta.value, erp.value), Source.COMPUTED, "rf + beta x ERP"
-    )
+    if inp.overrides.cost_of_equity is not None:
+        ke = AssumedValue(
+            inp.overrides.cost_of_equity, Source.USER_OVERRIDE, "user override; ERP not used"
+        )
+    else:
+        ke = AssumedValue(
+            cost_of_equity(rf.value, beta.value, erp.value), Source.COMPUTED, "rf + beta x ERP"
+        )
     tax = _tax(ctx)
 
     years = fin.years()
@@ -388,6 +413,10 @@ def _assumptions(
         if inp.overrides.g_terminal is not None
         else AssumedValue(d.g_terminal, Source.DEFAULT, "config default")
     )
+    if inp.overrides.cost_of_equity is not None:
+        A.check_spread(
+            ke.value, g_terminal.value, "cost of equity", "terminal growth", d.min_spread
+        )
 
     revenues = _series(fin, L.REVENUE)[str(L.REVENUE)]
     dps_series = [v for v in fin.annual_series(L.DPS).values()]
@@ -401,8 +430,8 @@ def _assumptions(
         tax_rate=tax,
         wacc=wacc_av,
         g_terminal=g_terminal,
-        starting_growth=A.starting_growth(revenues, d),
-        fcff_margin=_fcff_margin(ctx, tax.value),
+        starting_growth=_adjust_growth(A.starting_growth(revenues, d), inp.overrides, d),
+        fcff_margin=_adjust_margin(_fcff_margin(ctx, tax.value), inp.overrides),
         dividend_growth=A.dividend_growth(dps_series[-6:], d),
         roe=A.roe_average(roe_s[str(L.NET_INCOME)], roe_s[str(L.EQUITY)]),
         payout=_payout(fin),
