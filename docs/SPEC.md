@@ -151,6 +151,7 @@ Postgres holds metadata, normalised financials and results. The object store hol
 | `research_outputs` | company\_id, kind, input\_hash, prompt\_version, model, output (JSONB), citations\_valid, created\_at | Cache key = kind + input\_hash + prompt\_version + model |
 | `peers` | company\_id, peer\_company\_id, source (10-K / SIC / full-text / LLM), evidence, rank, validated | Feeds the multiples method |
 | `ingestion_jobs` | id, company\_id, status, step, error, started\_at, finished\_at | Polled by the UI |
+| `risk_free_rates` | series, observation\_date (unique together), value, fetched\_at | One FRED DGS10 observation per date, so a valuation can use the rate for its own date |
 
 **Object store key layout**
 

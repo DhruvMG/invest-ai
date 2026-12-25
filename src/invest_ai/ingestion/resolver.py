@@ -94,9 +94,11 @@ class TickerDirectory:
         self._cache_path = cache_path
         self._ttl = ttl
         self._clock = clock
+        self.last_call_fetched = False  # whether the last lookup went to the SEC
 
     def entries(self, refresh: bool = False) -> list[TickerEntry]:
         cached = None if refresh else self._read_cache()
+        self.last_call_fetched = cached is None
         if cached is not None:
             return parse_tickers(cached)
         payload = self._fetch()

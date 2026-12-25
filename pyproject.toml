@@ -13,6 +13,9 @@ dependencies = [
   "typer", "rich", "streamlit", "plotly",
 ]
 
+[project.scripts]
+invest-ai = "invest_ai.cli:app"
+
 [project.optional-dependencies]
 dev = ["pytest", "pytest-cov", "respx", "moto[s3]", "ruff", "mypy", "pre-commit", "pandas-stubs"]
 
@@ -52,3 +55,10 @@ strict = true
 [[tool.mypy.overrides]]
 module = ["scipy", "scipy.*"]
 ignore_missing_imports = true
+
+# No type information shipped with these, and their stub packages would be new
+# dev dependencies.
+[[tool.mypy.overrides]]
+module = ["yfinance", "boto3"]
+ignore_missing_imports = true
+

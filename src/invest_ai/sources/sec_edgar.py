@@ -97,7 +97,7 @@ class SecClient:
     def from_settings(cls) -> SecClient:
         return cls(get_settings().require_sec_user_agent())
 
-    def get_json(self, url: str) -> dict[str, Any]:
+    def _fetch(self, url: str) -> httpx.Response:
         retrying = Retrying(
             retry=retry_if_exception(_is_retryable),
             stop=stop_after_attempt(MAX_ATTEMPTS),
@@ -105,10 +105,16 @@ class SecClient:
             reraise=True,
         )
         try:
-            response = retrying(self._get, url)
+            return retrying(self._get, url)
         except httpx.HTTPError as exc:
             raise SecError(f"SEC request failed: {url}: {exc}") from exc
-        payload = response.json()
+
+    def get_bytes(self, url: str) -> bytes:
+        """A filing document, as downloaded."""
+        return self._fetch(url).content
+
+    def get_json(self, url: str) -> dict[str, Any]:
+        payload = self._fetch(url).json()
         if not isinstance(payload, dict):
             raise SecError(f"SEC returned {type(payload).__name__}, expected an object: {url}")
         return payload

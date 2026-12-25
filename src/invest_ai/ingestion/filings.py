@@ -1,0 +1,139 @@
+"""Read the SEC submissions index and choose the documents to ingest.
+
+Per company (SPEC.md "Documents to ingest per company"):
+- the last 2 10-Ks and the last 4 10-Qs (primary documents);
+- 8-Ks with Item 2.02 from the last 4 quarters: Exhibit 99.1, the press release;
+- with no 10-K yet (recently listed): the S-1 and the final prospectus (424B4).
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from typing import Any
+
+ARCHIVES = "https://www.sec.gov/Archives/edgar/data"
+EARNINGS_ITEM = "2.02"
+EARNINGS_LOOKBACK = timedelta(days=365)
+TEN_K_COUNT = 2
+TEN_Q_COUNT = 4
+
+EX99_1 = re.compile(r"ex(?:hibit)?[-_]?99[-_.]?0?1(?!\d)", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class CompanyProfile:
+    cik: int
+    name: str
+    tickers: tuple[str, ...]
+    exchanges: tuple[str, ...]
+    sic: int | None
+    sic_description: str | None
+    fiscal_year_end: str | None  # "MMDD"
+
+
+@dataclass(frozen=True)
+class Filing:
+    accession: str
+    form: str
+    filed: date
+    report_date: date | None
+    accepted_at: datetime
+    items: str  # 8-K item codes, e.g. "2.02,9.01"
+    primary_document: str
+
+    @property
+    def item_codes(self) -> tuple[str, ...]:
+        return tuple(code.strip() for code in self.items.split(",") if code.strip())
+
+
+def _date(value: Any) -> date | None:
+    try:
+        return date.fromisoformat(str(value)[:10])
+    except ValueError:
+        return None
+
+
+def parse_submissions(payload: Mapping[str, Any]) -> tuple[CompanyProfile, list[Filing]]:
+    sic = str(payload.get("sic") or "")
+    profile = CompanyProfile(
+        cik=int(payload["cik"]),
+        name=str(payload.get("name", "")),
+        tickers=tuple(payload.get("tickers") or ()),
+        exchanges=tuple(e for e in payload.get("exchanges") or () if e),
+        sic=int(sic) if sic.isdigit() else None,
+        sic_description=payload.get("sicDescription") or None,
+        fiscal_year_end=payload.get("fiscalYearEnd") or None,
+    )
+    recent = payload.get("filings", {}).get("recent", {})
+    filings: list[Filing] = []
+    for i, accession in enumerate(recent.get("accessionNumber", [])):
+        filed = _date(recent["filingDate"][i])
+        accepted = str(recent["acceptanceDateTime"][i]).replace("Z", "+00:00")
+        if filed is None:
+            continue
+        filings.append(
+            Filing(
+                accession=accession,
+                form=recent["form"][i],
+                filed=filed,
+                report_date=_date(recent["reportDate"][i]),
+                accepted_at=datetime.fromisoformat(accepted),
+                items=recent["items"][i] or "",
+                primary_document=recent["primaryDocument"][i],
+            )
+        )
+    return profile, filings
+
+
+def _latest(filings: Sequence[Filing], form: str, count: int) -> list[Filing]:
+    matching = [f for f in filings if f.form == form]
+    return sorted(matching, key=lambda f: f.filed, reverse=True)[:count]
+
+
+def has_annual_report(filings: Sequence[Filing]) -> bool:
+    return any(f.form == "10-K" for f in filings)
+
+
+def select_primary(filings: Sequence[Filing]) -> list[Filing]:
+    """Filings whose primary document is ingested: 10-Ks and 10-Qs, or the
+    S-1 and 424B4 for a company with no 10-K yet."""
+    chosen = _latest(filings, "10-Q", TEN_Q_COUNT)
+    if has_annual_report(filings):
+        chosen = _latest(filings, "10-K", TEN_K_COUNT) + chosen
+    else:
+        chosen = _latest(filings, "S-1", 1) + _latest(filings, "424B4", 1) + chosen
+    return chosen
+
+
+def select_earnings_releases(filings: Sequence[Filing], today: date) -> list[Filing]:
+    """8-Ks reporting results of operations (Item 2.02) in the last 12 months."""
+    since = today - EARNINGS_LOOKBACK
+    return sorted(
+        (
+            f
+            for f in filings
+            if f.form == "8-K" and EARNINGS_ITEM in f.item_codes and f.filed >= since
+        ),
+        key=lambda f: f.filed,
+        reverse=True,
+    )
+
+
+def archive_url(cik: int, accession: str, document: str) -> str:
+    return f"{ARCHIVES}/{cik}/{accession.replace('-', '')}/{document}"
+
+
+def index_url(cik: int, accession: str) -> str:
+    return archive_url(cik, accession, "index.json")
+
+
+def find_ex99_1(index_payload: Mapping[str, Any]) -> str | None:
+    """The Exhibit 99.1 file in a filing's index.json, found by its name."""
+    names = [
+        str(item.get("name", "")) for item in index_payload.get("directory", {}).get("item", [])
+    ]
+    matches = [n for n in names if n.lower().endswith((".htm", ".html")) and EX99_1.search(n)]
+    return min(matches, key=len) if matches else None
