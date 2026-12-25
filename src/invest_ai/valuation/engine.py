@@ -252,6 +252,9 @@ def _net_debt(ctx: _Context) -> tuple[float, float, str]:
     cash = fin.ttm_value(L.CASH) or 0.0
     st = fin.ttm_value(L.ST_INVESTMENTS) or 0.0
     note = "XBRL latest balance sheet"
+    reported = fin.ttm.get(L.TOTAL_DEBT)
+    if reported is not None and reported.sources and reported.sources[0].derivation:
+        note = reported.sources[0].derivation  # e.g. no debt on the 10-K balance sheet
     if debt is None:
         debt = 0.0
         note = "total debt not reported; treated as zero"
@@ -259,6 +262,19 @@ def _net_debt(ctx: _Context) -> tuple[float, float, str]:
     if fin.ttm_value(L.CASH) is None:
         ctx.warnings.append("cash not reported; net debt excludes cash")
     return debt, debt - cash - st, note
+
+
+def _eps_ttm(
+    fin: NormalizedFinancials, shares: float | None, shares_source: str
+) -> tuple[float | None, str]:
+    """Reported TTM diluted EPS; if missing or stale, TTM net income / shares."""
+    eps = fin.ttm_value(L.EPS_DILUTED)
+    if eps is not None:
+        return eps, "XBRL diluted EPS"
+    net_income = fin.ttm_value(L.NET_INCOME)
+    if net_income is None or not shares:
+        return None, "not available"
+    return net_income / shares, f"computed: TTM net income / {shares_source}"
 
 
 def _fcff_margin(ctx: _Context, tax: float) -> AssumedValue | None:
@@ -423,7 +439,7 @@ def _peer_multiple(kind: Multiple, peer: PeerData) -> float | None:
     net_debt = fin.ttm_value(Derived.NET_DEBT)
     metric: float | None
     if kind is Multiple.PE:
-        metric = fin.ttm_value(L.EPS_DILUTED)
+        metric, _ = _eps_ttm(fin, shares, "peer shares")
         return peer.price / metric if metric else None
     if kind is Multiple.PB:
         equity = fin.ttm_value(L.EQUITY)
@@ -467,6 +483,7 @@ def run_valuation(inputs: ValuationInputs) -> ValuationRun:
     years = fin.years()
     revenues = _series(fin, L.REVENUE)[str(L.REVENUE)]
     equity = fin.ttm_value(L.EQUITY)
+    eps, eps_source = _eps_ttm(fin, shares, shares_source)
     company = CompanyInputs(
         price=inputs.market.price,
         diluted_shares=shares or 0.0,
@@ -474,7 +491,7 @@ def run_valuation(inputs: ValuationInputs) -> ValuationRun:
         revenue_latest_fy=fin.annual_value(L.REVENUE, years[-1]) if years else None,
         revenue_ttm=fin.ttm_value(L.REVENUE),
         ebitda_ttm=fin.ttm_value(Derived.EBITDA),
-        eps_ttm=fin.ttm_value(L.EPS_DILUTED),
+        eps_ttm=eps,
         book_value_per_share=equity / shares if equity is not None and shares else None,
         dps_latest_fy=fin.annual_value(L.DPS, years[-1]) if years else None,
         revenue_cagr_5y=A.revenue_cagr(revenues, 5),
@@ -513,6 +530,7 @@ def run_valuation(inputs: ValuationInputs) -> ValuationRun:
             "price": f"Yahoo {inputs.market.price_date}" if inputs.market.price_date else "Yahoo",
             "diluted_shares": shares_source,
             "net_debt": debt_note,
+            "eps_ttm": eps_source,
         },
         routing=decision,
         methods=tuple(methods),

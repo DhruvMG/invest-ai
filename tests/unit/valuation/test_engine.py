@@ -12,7 +12,11 @@ from pathlib import Path
 
 import pytest
 
-from invest_ai.financials.normalized import NormalizedFinancials
+from invest_ai.financials.normalized import (
+    LineItem,
+    NormalizedFinancials,
+    TtmValue,
+)
 from invest_ai.financials.xbrl_mapping import normalize
 from invest_ai.valuation.company_types import CompanyType
 from invest_ai.valuation.engine import (
@@ -216,6 +220,67 @@ def test_peer_multiples_run_with_four_peers() -> None:
     ev = method(run, M.PEER_EV_EBITDA)
     assert ev.status == "not_applicable"
     assert ev.reason == "insufficient peers: 3 with a valid EV/EBITDA, need at least 4"
+
+
+def without(fin: NormalizedFinancials, *items: LineItem) -> NormalizedFinancials:
+    return replace(fin, ttm={k: v for k, v in fin.ttm.items() if k not in items})
+
+
+def test_reported_eps_is_used_when_current() -> None:
+    run = run_valuation(inputs("KO"))
+
+    assert run.company.eps_ttm == financials("KO").ttm_value(LineItem.EPS_DILUTED)
+    assert run.assumptions_sources["eps_ttm"] == "XBRL diluted EPS"
+
+
+def test_missing_eps_is_computed_from_net_income_and_diluted_shares() -> None:
+    fin = without(financials("KO"), LineItem.EPS_DILUTED)
+    run = run_valuation(inputs("KO", financials=fin))
+
+    net_income = fin.ttm_value(LineItem.NET_INCOME)
+    shares = fin.ttm_value(LineItem.DILUTED_SHARES)
+    assert net_income is not None and shares is not None
+    assert run.company.eps_ttm == pytest.approx(net_income / shares)
+    assert run.assumptions_sources["eps_ttm"] == "computed: TTM net income / XBRL diluted"
+    assert method(run, M.PEER_PE).reason == NO_PEERS_REASON  # still runs to the peer step
+
+
+def test_eps_not_available_without_net_income() -> None:
+    fin = without(financials("KO"), LineItem.EPS_DILUTED, LineItem.NET_INCOME)
+    run = run_valuation(inputs("KO", financials=fin))
+
+    assert run.company.eps_ttm is None
+    assert run.assumptions_sources["eps_ttm"] == "not available"
+
+
+def test_peer_pe_uses_computed_eps_with_yahoo_shares() -> None:
+    # COKE's diluted EPS and share count are stale (2019), so both are left out:
+    # P/E comes from TTM net income over Yahoo's shares outstanding.
+    coke = financials("COKE")
+    yahoo_shares = 8.7e6
+    peers = (*peers_for_apple()[:3], PeerData("COKE", coke, 226.66, yahoo_shares))
+    run = run_valuation(inputs("AAPL", peers=peers))
+
+    rows = method(run, M.PEER_PE).details["peers"]
+    assert isinstance(rows, list)
+    row = next(r for r in rows if r["ticker"] == "COKE")
+    net_income = coke.ttm_value(LineItem.NET_INCOME)
+    assert net_income is not None
+    assert row["multiple"] == pytest.approx(226.66 / (net_income / yahoo_shares))
+
+
+def test_debt_free_note_from_the_10k_is_the_net_debt_source() -> None:
+    fin = financials("KO")
+    debt = fin.ttm[LineItem.TOTAL_DEBT]
+    note = "no debt on the 10-K balance sheet for FY ending 2025-12-31; treated as 0"
+    zero = replace(debt.sources[0], value=0.0, xbrl_tag="none reported", derivation=note)
+    fin = replace(
+        fin, ttm={**fin.ttm, LineItem.TOTAL_DEBT: TtmValue(0.0, debt.period_end, (zero,))}
+    )
+    run = run_valuation(inputs("KO", financials=fin))
+
+    assert run.assumptions_sources["net_debt"] == note
+    assert not any("total debt not reported" in w for w in run.warnings)
 
 
 # --- result JSON ----------------------------------------------------------------

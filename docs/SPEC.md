@@ -206,6 +206,8 @@ Each canonical line item maps to an ordered list of us-gaap tags. Use the first 
 
 **Derived:** EBITDA = operating\_income + d\_and\_a. FCF = cfo − capex − sbc. Net debt = total\_debt − cash − st\_investments.
 
+**No debt:** if no current total\_debt value exists, total debt counts as 0 only when the latest 10-K has a balance sheet (stockholders’ equity at its year end) and no borrowing-like us-gaap tag, mapped or not, has a positive balance at or after that year end in any filing. Borrowing-like means the name contains Debt, Borrowing, NotesPayable, CommercialPaper, LoansPayable, SeniorNotes or LineOfCredit, and not Securities, Investment, Capacity, InterestRate, Receivable or Asset (so convertible notes block it; debt securities held and unused credit lines do not). The zero is recorded with the note “no debt on the 10-K balance sheet for FY ending …; treated as 0”. Otherwise total debt stays unavailable.
+
 **Period rules**
 
 - The same value appears in many filings. Keep the most recently filed value for each (tag, period\_start, period\_end), which picks up restatements.
@@ -310,6 +312,7 @@ Output: implied g1, implied 10-year revenue CAGR, and the company’s actual 5-y
 ### 4. Peer multiples (trailing only)
 
 - EV = market cap + net debt. TTM values for flows; latest balance sheet for equity.
+- Diluted EPS (TTM) is the reported value. If it is missing or stale, it is computed as TTM net income ÷ diluted shares (XBRL, else Yahoo shares outstanding), for the company and for each peer, and the source records "computed".
 - For each multiple, collect peer values. Drop values ≤ 0 and values outside \[Q1 − 1.5×IQR, Q3 + 1.5×IQR\]. Require at least 4 remaining.
 - Low / base / high = 25th / 50th / 75th percentile of peer multiples, each converted to a price:
 

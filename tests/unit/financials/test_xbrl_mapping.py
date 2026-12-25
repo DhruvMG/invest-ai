@@ -481,3 +481,67 @@ def test_amended_filings_count(form: str) -> None:
         assert n.annual_value(L.REVENUE, 2024) == 90
     else:
         assert n.quarterly[L.REVENUE][0].value == 90
+
+
+# --- debt-free companies ------------------------------------------------------------
+
+DEBT_FREE_BASE = (
+    row("Revenues", 100, FY24),
+    row("StockholdersEquity", 500, "2024-12-31"),
+    q("Revenues", 40, Q1_25, filed="2025-05-01"),
+    row("StockholdersEquity", 520, "2025-03-31", form="10-Q", filed="2025-05-01"),
+    row("CashAndCashEquivalentsAtCarryingValue", 60, "2025-03-31", form="10-Q", filed="2025-05-01"),
+)
+
+
+def test_no_debt_on_the_10k_balance_sheet_counts_as_zero() -> None:
+    # Debt repaid during 2024 (a 10-Q value), none on the 10-K balance sheet or since.
+    old_debt = row("LongTermDebt", 750, "2024-03-31", form="10-Q", filed="2024-05-01")
+    n = normalize(payload(*DEBT_FREE_BASE, old_debt))
+
+    debt = n.ttm[L.TOTAL_DEBT]
+    assert debt.value == 0
+    assert debt.period_end.isoformat() == "2025-03-31"
+    source = debt.sources[0]
+    assert source.xbrl_tag == "none reported"
+    assert source.form == "10-K"
+    assert source.derivation == (
+        "no debt on the 10-K balance sheet for FY ending 2024-12-31; treated as 0"
+    )
+    assert n.ttm_value(Derived.NET_DEBT) is not None
+    assert not any("net debt is unavailable" in w for w in n.warnings)
+
+
+@pytest.mark.parametrize(
+    "borrowing",
+    [
+        # Unmapped convertible notes on the 10-K balance sheet.
+        row("ConvertibleLongTermNotesPayable", 167, "2024-12-31"),
+        # A borrowing reported in a 10-Q after the year end.
+        row("LineOfCredit", 50, "2025-03-31", form="10-Q", filed="2025-05-01"),
+    ],
+)
+def test_borrowing_like_tags_block_the_zero(borrowing: dict[str, Any]) -> None:
+    n = normalize(payload(*DEBT_FREE_BASE, borrowing))
+
+    assert L.TOTAL_DEBT not in n.ttm
+    assert any("net debt is unavailable" in w for w in n.warnings)
+
+
+def test_debt_securities_held_and_credit_capacity_do_not_block_the_zero() -> None:
+    n = normalize(
+        payload(
+            *DEBT_FREE_BASE,
+            row("AvailableForSaleSecuritiesDebtSecurities", 900, "2024-12-31"),
+            row("LineOfCreditFacilityMaximumBorrowingCapacity", 750, "2024-12-31"),
+            row("LongTermDebt", 0, "2024-12-31"),  # a zero balance is not debt
+        )
+    )
+
+    assert n.ttm[L.TOTAL_DEBT].value == 0
+
+
+def test_no_zero_without_a_10k_balance_sheet() -> None:
+    n = normalize(payload(row("Revenues", 100, FY24)))
+
+    assert L.TOTAL_DEBT not in n.ttm

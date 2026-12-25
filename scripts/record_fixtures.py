@@ -5,7 +5,8 @@
 Writes to tests/fixtures/sec/:
 - company_tickers.json: the 5 demo companies plus the first 300 listed entries.
 - companyfacts_{TICKER}.json: each demo company's companyfacts, trimmed to the
-  tags the XBRL mapping reads (all units kept, so unit filtering is tested too).
+  tags the XBRL mapping reads, plus borrowing-like tags (all units kept, so unit
+  filtering is tested too).
 
 Makes 6 SEC requests through the rate-limited client.
 
@@ -31,7 +32,13 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from invest_ai.financials.xbrl_mapping import DEBT_TAGS, DEI_SHARES_TAG, PART_TAGS, TAGS
+from invest_ai.financials.xbrl_mapping import (
+    BORROWING_TAG,
+    DEBT_TAGS,
+    DEI_SHARES_TAG,
+    PART_TAGS,
+    TAGS,
+)
 from invest_ai.sources.edgar_search import FRAMES_URL, full_text_url, sic_page_url
 from invest_ai.sources.sec_edgar import SecClient
 
@@ -46,10 +53,15 @@ KEEP = {
 }
 
 
+def keep(taxonomy: str, tag: str, tags: set[str]) -> bool:
+    # Borrowing-like tags decide whether "no debt" counts as zero, so keep them all.
+    return tag in tags or (taxonomy == "us-gaap" and BORROWING_TAG.search(tag) is not None)
+
+
 def trim_companyfacts(payload: dict[str, Any]) -> dict[str, Any]:
     facts = payload.get("facts", {})
     kept = {
-        taxonomy: {tag: body for tag, body in facts[taxonomy].items() if tag in tags}
+        taxonomy: {tag: body for tag, body in facts[taxonomy].items() if keep(taxonomy, tag, tags)}
         for taxonomy, tags in KEEP.items()
         if taxonomy in facts
     }

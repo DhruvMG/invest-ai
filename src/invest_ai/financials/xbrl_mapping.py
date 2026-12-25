@@ -11,10 +11,13 @@ Period rules:
 - TTM = sum of the last 4 consecutive quarters for flows; latest value otherwise.
 - Only USD (and shares, USD/shares) values are used; other units are flagged.
 - A fiscal year is labelled by the calendar year its period ends in.
+- No total debt counts as zero only when the latest 10-K has a balance sheet and no
+  borrowing-like tag (mapped or not) has a positive balance at or after its year end.
 """
 
 from __future__ import annotations
 
+import re
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
@@ -113,6 +116,15 @@ DEI_SHARES_TAG = "EntityCommonStockSharesOutstanding"
 DEI_SHARES_MAX_AGE = timedelta(days=120)
 
 PER_SHARE_ITEMS = frozenset({L.EPS_DILUTED, L.DPS})
+# A debt-free company reports no debt tag at all. Any positive balance in a tag
+# whose name looks like a borrowing blocks the zero, including unmapped ones such as
+# ConvertibleLongTermNotesPayable; debt securities held and unused credit do not.
+BORROWING_TAG = re.compile(
+    r"Debt|Borrowing|NotesPayable|CommercialPaper|LoansPayable|SeniorNotes|LineOfCredit"
+)
+NOT_BORROWING_TAG = re.compile(r"Securities|Investment|Capacity|InterestRate|Receivable|Asset")
+NO_DEBT_TAG = "none reported"
+
 ANNUAL_FORMS = frozenset({"10-K", "10-K/A"})
 PERIODIC_FORMS = ANNUAL_FORMS | {"10-Q", "10-Q/A"}
 
@@ -488,6 +500,47 @@ def _latest_period_end(
     return max(ends, default=None)
 
 
+def _debt_free(
+    companyfacts: Mapping[str, Any], years: list[FiscalYear], latest_end: date
+) -> TtmValue | None:
+    """Zero debt, if the latest 10-K balance sheet and every filing since show none."""
+    if not years:
+        return None
+    year_end = years[-1].end
+    raw = list(iter_facts(companyfacts, frozenset({"us-gaap"})))
+    balance_sheet = [
+        f
+        for f in raw
+        if f.tag in TAGS[L.EQUITY]
+        and f.start is None
+        and f.end == year_end
+        and f.form in ANNUAL_FORMS
+    ]
+    if not balance_sheet:
+        return None
+    for f in raw:
+        if (
+            f.start is None
+            and f.end >= year_end
+            and f.value > 0
+            and f.unit == "USD"
+            and BORROWING_TAG.search(f.tag)
+            and not NOT_BORROWING_TAG.search(f.tag)
+        ):
+            return None
+    ten_k = max(balance_sheet, key=lambda f: (f.filed, f.accession))
+    fact = _fact_value(
+        L.TOTAL_DEBT,
+        ten_k,
+        years[-1].year,
+        "FY",
+        value=0.0,
+        tag=NO_DEBT_TAG,
+        derivation=f"no debt on the 10-K balance sheet for FY ending {year_end}; treated as 0",
+    )
+    return TtmValue(0.0, latest_end, (fact,))
+
+
 # --- entry point --------------------------------------------------------------------
 
 
@@ -507,8 +560,8 @@ def normalize(companyfacts: Mapping[str, Any]) -> NormalizedFinancials:
     quarterly = _quarterly_values(store, years)
     ttm = _ttm_values(store, years, annual, quarterly, warnings)
 
+    latest_end = _latest_period_end(years, quarterly)
     if L.DILUTED_SHARES not in ttm and (dei := _dei_shares(companyfacts)) is not None:
-        latest_end = _latest_period_end(years, quarterly)
         if latest_end is not None and dei.end < latest_end - DEI_SHARES_MAX_AGE:
             warnings.append(
                 f"diluted shares: cover-page shares outstanding are from {dei.end}, "
@@ -521,6 +574,13 @@ def normalize(companyfacts: Mapping[str, Any]) -> NormalizedFinancials:
 
     if years and L.CASH in ttm and L.ST_INVESTMENTS not in ttm:
         warnings.append("short-term investments not found; treated as 0 in net debt")
+    if (
+        L.TOTAL_DEBT not in ttm
+        and latest_end is not None
+        and (zero := _debt_free(companyfacts, years, latest_end)) is not None
+    ):
+        ttm[L.TOTAL_DEBT] = zero
+        warnings.append(f"total debt: {zero.sources[0].derivation}")
     if years and L.TOTAL_DEBT not in ttm:
         warnings.append("total debt not found; net debt is unavailable")
 
