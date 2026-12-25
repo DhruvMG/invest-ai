@@ -69,6 +69,7 @@ TAGS: Mapping[LineItem, tuple[str, ...]] = {
         "MarketableSecuritiesCurrent",
         "AvailableForSaleSecuritiesDebtSecuritiesCurrent",
         "OtherShortTermInvestments",  # added: KO
+        "DebtSecuritiesCurrent",  # added: NVDA, from late 2025
     ),
     L.EQUITY: ("StockholdersEquity",),
     L.DILUTED_SHARES: ("WeightedAverageNumberOfDilutedSharesOutstanding",),

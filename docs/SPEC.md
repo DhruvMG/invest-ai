@@ -632,6 +632,6 @@ These go in the README as-is. Stating them plainly is part of what makes the pro
 
 **Decisions**
 
-- **Demo companies:** AAPL, KO, JPM, NVDA and ANT (Anthropic). Between them they show the general DCF path (AAPL), a steady dividend payer where the DCF and DDM run side by side (KO), a high-growth company where the reverse DCF matters most (NVDA), the bank path with justified P/B and DDM (JPM), and a newly listed company with limited history (ANT).
+- **Demo companies:** AAPL, KO, JPM, NVDA and ANT (Anthropic). Between them they show the general DCF path (AAPL), a steady dividend payer where the DCF and DDM run side by side (KO), a high-growth company where the reverse DCF matters most (NVDA), the bank path with justified P/B and peer P/B (JPM; no DDM, because its 3-year payout ratio is below the 30% minimum), and a newly listed company with limited history (ANT).
 - **Daily LLM cap:** $1.
 - **Price data:** yfinance only for now; no backup price source.

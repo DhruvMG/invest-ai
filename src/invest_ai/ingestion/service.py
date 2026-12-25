@@ -30,7 +30,7 @@ from invest_ai.ingestion.filings import (
     Filing,
     archive_url,
     find_ex99_1,
-    index_url,
+    headers_url,
     parse_submissions,
     select_earnings_releases,
     select_primary,
@@ -61,7 +61,7 @@ RF_OVERLAP = timedelta(days=10)  # re-fetch recent days in case FRED revised the
 PRICE_HISTORY_YEARS = 6  # 60 complete monthly returns need 61+ months
 HEARTBEAT_SECONDS = 30.0
 
-Action = Literal["cached", "fetched", "failed"]
+Action = Literal["cached", "fetched", "failed", "skipped"]
 
 
 class IngestError(RuntimeError):
@@ -145,14 +145,18 @@ class _Heartbeat:
 # --- entry point ----------------------------------------------------------------
 
 
-def ingest(ticker: str, deps: IngestDeps, refresh: bool = False) -> IngestResult:
+def ingest(
+    ticker: str, deps: IngestDeps, refresh: bool = False, include_documents: bool = True
+) -> IngestResult:
+    """Ingest one ticker. Peers use `include_documents=False`: financials and
+    market data only (SPEC.md peer pipeline, step 6)."""
     with deps.session_factory() as session:
         now = deps.clock()
         repo.fail_stale_jobs(session, now)
         job = repo.create_job(session, ticker, now)
         session.commit()
         result = IngestResult(ticker=ticker.upper(), job_id=job.id)
-        run = _Run(deps, session, result, refresh)
+        run = _Run(deps, session, result, refresh, include_documents)
         with _Heartbeat(deps, job.id):
             try:
                 run.all_steps()
@@ -180,6 +184,7 @@ class _Run:
     session: Session
     result: IngestResult
     refresh: bool
+    include_documents: bool = True
     company: Company | None = None
     filings: list[Filing] = field(default_factory=list)
     beta: BetaEstimate | None = None
@@ -206,7 +211,10 @@ class _Run:
         self.report("resolve", action, f"{entry.ticker}: {entry.title} (CIK {entry.cik})")
         self.submissions(entry.ticker, entry.cik)
         self.companyfacts()
-        self.documents()
+        if self.include_documents:
+            self.documents()
+        else:
+            self.report("documents", "skipped", "peer: financials and market data only")
         self.risk_free()
         self.price_history()
         self.price()
@@ -318,8 +326,8 @@ class _Run:
         company = self.company_row
         document = filing.primary_document
         if filing.form == "8-K":
-            index = self.deps.sec.get_json(index_url(company.cik, filing.accession))
-            found = find_ex99_1(index)
+            headers = self.deps.sec.get_bytes(headers_url(company.cik, filing.accession))
+            found = find_ex99_1(headers.decode("latin-1"))
             if found is None:
                 raise ValueError("no Exhibit 99.1 in the filing index")
             document = found

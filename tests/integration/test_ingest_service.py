@@ -2,170 +2,17 @@
 SEC and FRED via respx, S3 via moto, Yahoo via a fake. A fake clock drives TTLs.
 """
 
-import json
-from collections.abc import Callable, Iterator
-from datetime import UTC, date, datetime, timedelta
-from pathlib import Path
+from datetime import date, timedelta
 from typing import Any
 
-import boto3
-import httpx
 import pytest
 import respx
-from moto import mock_aws
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
-from tenacity import wait_none
 
 from invest_ai.db.models import Document, FinancialFact, IngestionJob, MarketSnapshot
-from invest_ai.ingestion.resolver import TickerDirectory
 from invest_ai.ingestion.service import IngestDeps, IngestError, ingest, latest_rate_on
-from invest_ai.sources.fred import OBSERVATIONS_URL, FredClient
-from invest_ai.sources.sec_edgar import COMPANYFACTS_URL, SUBMISSIONS_URL, SecClient, TokenBucket
-from invest_ai.sources.yahoo import Dividend, MarketDataError, MonthlyClose, PriceQuote
-from invest_ai.storage.s3 import S3Storage
-
-FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "sec"
-CIK = 320193
-BUCKET = "test-bucket"
-START = datetime(2026, 12, 25, 12, 0, tzinfo=UTC)
-HTTP = httpx.Client()
-ARCHIVE = f"https://www.sec.gov/Archives/edgar/data/{CIK}"
-
-TEN_K_HTML = (
-    "<html><body><p>Item 1. Business</p><p>We make phones.</p>"
-    "<p>Item 1A. Risk Factors</p><p>Risks abound.</p>"
-    "<p>Item 7. Management's Discussion and Analysis</p><p>Sales rose.</p>"
-    "<p>Item 8. Financial Statements</p></body></html>"
-)
-
-
-class Clock:
-    def __init__(self) -> None:
-        self.now = START
-
-    def __call__(self) -> datetime:
-        return self.now
-
-
-class FakeMarket:
-    def __init__(self) -> None:
-        self.calls = 0
-        self.fail = False
-
-    def _hit(self) -> None:
-        self.calls += 1
-        if self.fail:
-            raise MarketDataError("Too Many Requests")
-
-    def quote(self, ticker: str) -> PriceQuote:
-        self._hit()
-        return PriceQuote(345.67, START, "USD", 14.5e9, 5.0e12)
-
-    def monthly_closes(self, ticker: str, years: int) -> list[MonthlyClose]:
-        self._hit()
-        closes, value, scale = [], 100.0, 1.5 if ticker != "SPY" else 1.0
-        for i in range(72):
-            y, m = 2021 + i // 12, i % 12 + 1
-            value *= 1 + scale * (0.02 if i % 2 else -0.01)
-            closes.append(MonthlyClose(date(y, m, 1), value))
-        return closes
-
-    def dividends(self, ticker: str) -> list[Dividend]:
-        self._hit()
-        return [Dividend(date(2026, 11, 12), 0.27)]
-
-
-def submissions(extra_10q: bool = False) -> dict[str, Any]:
-    rows = [
-        ("0000320193-26-000100", "10-K", "2026-10-30", "", "aapl-10k.htm"),
-        ("0000320193-26-000090", "8-K", "2026-10-30", "2.02,9.01", "aapl-8k.htm"),
-    ]
-    if extra_10q:
-        rows.append(("0000320193-27-000010", "10-Q", "2027-01-30", "", "aapl-10q.htm"))
-    return {
-        "cik": str(CIK),
-        "name": "Apple Inc.",
-        "tickers": ["AAPL"],
-        "exchanges": ["Nasdaq"],
-        "sic": "3571",
-        "sicDescription": "Electronic Computers",
-        "fiscalYearEnd": "0926",
-        "filings": {
-            "recent": {
-                "accessionNumber": [r[0] for r in rows],
-                "form": [r[1] for r in rows],
-                "filingDate": [r[2] for r in rows],
-                "reportDate": ["" for _ in rows],
-                "acceptanceDateTime": [f"{r[2]}T20:00:00.000Z" for r in rows],
-                "items": [r[3] for r in rows],
-                "primaryDocument": [r[4] for r in rows],
-            }
-        },
-    }
-
-
-@pytest.fixture
-def s3() -> Iterator[S3Storage]:
-    with mock_aws():
-        client = boto3.client(
-            "s3",
-            region_name="ap-southeast-1",
-            aws_access_key_id="testing",
-            aws_secret_access_key="testing",
-        )
-        client.create_bucket(
-            Bucket=BUCKET, CreateBucketConfiguration={"LocationConstraint": "ap-southeast-1"}
-        )
-        yield S3Storage(BUCKET, "dev/", client)
-
-
-@pytest.fixture
-def sec_mock() -> Iterator[respx.MockRouter]:
-    facts = json.loads((FIXTURES / "companyfacts_AAPL.json").read_text(encoding="utf-8"))
-    with respx.mock(assert_all_called=False) as router:
-        router.get(SUBMISSIONS_URL.format(cik=CIK), name="submissions").respond(json=submissions())
-        router.get(COMPANYFACTS_URL.format(cik=CIK), name="companyfacts").respond(json=facts)
-        router.get(f"{ARCHIVE}/000032019326000100/aapl-10k.htm", name="10k").respond(
-            text=TEN_K_HTML
-        )
-        router.get(f"{ARCHIVE}/000032019326000090/index.json", name="index").respond(
-            json={"directory": {"item": [{"name": "aapl-8k.htm"}, {"name": "a8-kex991.htm"}]}}
-        )
-        router.get(f"{ARCHIVE}/000032019326000090/a8-kex991.htm", name="ex99").respond(
-            text="<p>Apple reports fourth quarter results.</p>"
-        )
-        router.get(f"{ARCHIVE}/000032019327000010/aapl-10q.htm", name="10q").respond(
-            text="<p>PART I</p><p>Item 2. MD&A</p><p>Good quarter.</p>"
-        )
-        router.get(OBSERVATIONS_URL, name="fred").respond(
-            json={
-                "observations": [
-                    {"date": "2026-12-18", "value": "4.98"},
-                    {"date": "2026-12-22", "value": "5.02"},
-                ]
-            }
-        )
-        yield router
-
-
-@pytest.fixture
-def deps(
-    session_factory: Callable[[], Session], s3: S3Storage, tmp_path: Path, sec_mock: Any
-) -> IngestDeps:
-    clock = Clock()
-    tickers = json.loads((FIXTURES / "company_tickers.json").read_text(encoding="utf-8"))
-    no_wait = TokenBucket(rate=1e9)
-    return IngestDeps(
-        session_factory=session_factory,
-        sec=SecClient("Test test@example.com", http=HTTP, limiter=no_wait, wait=wait_none()),
-        storage=s3,
-        market=FakeMarket(),
-        fred=FredClient("test-key", http=HTTP, wait=wait_none()),
-        tickers=TickerDirectory(lambda: tickers, tmp_path / "tickers.json", clock=clock),
-        clock=clock,
-        heartbeat_seconds=3600,  # never fires during a test
-    )
+from tests.integration.mocks import FakeMarket, submissions
 
 
 def total_http_calls(router: respx.MockRouter) -> int:

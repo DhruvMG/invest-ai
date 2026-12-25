@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import typer
 from rich.console import Console
@@ -59,11 +60,87 @@ def ingest(
     table = Table(title=f"{result.ticker}: ingestion job {result.job_id}")
     for column in ("Step", "Data", "Detail"):
         table.add_column(column)
-    colours = {"cached": "green", "fetched": "cyan", "failed": "red"}
+    colours = {"cached": "green", "fetched": "cyan", "failed": "red", "skipped": "dim"}
     for step in result.steps:
         table.add_row(step.step, f"[{colours[step.action]}]{step.action}[/]", step.detail)
     console.print(table)
     for warning in result.warnings:
+        console.print(f"[yellow]warning:[/yellow] {warning}")
+    console.print(f"[dim]{DISCLAIMER}[/dim]")
+
+
+@app.command()
+def value(
+    ticker: str,
+    erp: float | None = typer.Option(None, "--erp", help="Equity risk premium, e.g. 0.055."),
+    g_terminal: float | None = typer.Option(None, "--gT", help="Terminal growth, e.g. 0.02."),
+    peers: str | None = typer.Option(
+        None, "--peers", help="Comma-separated peer tickers; ingested without documents."
+    ),
+) -> None:
+    """Value a stored company with every applicable method and save the run."""
+    from datetime import date
+
+    from invest_ai.ingestion.service import default_deps
+    from invest_ai.ingestion.valuation_inputs import NotIngestedError
+    from invest_ai.ingestion.valuation_inputs import value as run_value
+    from invest_ai.valuation.engine import Overrides
+    from invest_ai.valuation.types import InvalidAssumptions
+
+    deps = default_deps()
+    peer_list = peers.split(",") if peers else None
+    try:
+        with console.status(f"Valuing {ticker.upper()}..."):
+            run, run_id = run_value(
+                ticker, deps, date.today(), Overrides(erp=erp, g_terminal=g_terminal), peer_list
+            )
+    except (NotIngestedError, InvalidAssumptions) as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1) from None
+    finally:
+        deps.sec.close()
+    _print_valuation(run, run_id)
+
+
+def _money(x: float | None) -> str:
+    return "—" if x is None else f"{x:,.2f}"
+
+
+def _print_valuation(run: Any, run_id: int) -> None:
+    price_date = f" ({run.price_date})" if run.price_date else ""
+    console.print(
+        f"[bold]{run.ticker}[/bold]  {run.company_type.value}  "
+        f"price {run.company.price:,.2f}{price_date}  run {run_id}"
+    )
+    table = Table(title="Value per share by method (never averaged)")
+    for column in ("Method", "Low", "Base", "High", "Notes"):
+        table.add_column(column)
+    for m in run.methods:
+        if m.status == "ok":
+            table.add_row(
+                str(m.method), _money(m.low), _money(m.base), _money(m.high), "; ".join(m.warnings)
+            )
+        else:
+            table.add_row(f"[dim]{m.method}[/dim]", "", "", "", f"[dim]{m.reason}[/dim]")
+    console.print(table)
+
+    from invest_ai.valuation.engine import reverse_dcf_sentence
+
+    if run.reverse_dcf is not None:
+        sentence = reverse_dcf_sentence(run.reverse_dcf)
+        console.print(f"Reverse DCF: {sentence or run.reverse_dcf.reason}")
+
+    assumptions = Table(title="Assumptions")
+    for column in ("Assumption", "Value", "Source", "Note"):
+        assumptions.add_column(column)
+    from invest_ai.valuation.engine import assumptions_json
+
+    for name, item in assumptions_json(run.assumptions).items():
+        assumptions.add_row(name, f"{item['value']:.4f}", item["source"], item["note"])
+    console.print(assumptions)
+    for flag in run.flags:
+        console.print(f"[magenta]flag:[/magenta] {flag}")
+    for warning in run.warnings:
         console.print(f"[yellow]warning:[/yellow] {warning}")
     console.print(f"[dim]{DISCLAIMER}[/dim]")
 

@@ -6,7 +6,7 @@ from typing import Any
 from invest_ai.ingestion.filings import (
     archive_url,
     find_ex99_1,
-    index_url,
+    headers_url,
     parse_submissions,
     select_earnings_releases,
     select_primary,
@@ -96,17 +96,30 @@ def test_urls() -> None:
     assert archive_url(320193, "0000320193-26-000100", "a.htm") == (
         "https://www.sec.gov/Archives/edgar/data/320193/000032019326000100/a.htm"
     )
-    assert index_url(1, "0000000001-26-000001").endswith("/000000000126000001/index.json")
-
-
-def test_find_exhibit_99_1() -> None:
-    def index(*names: str) -> dict[str, Any]:
-        return {"directory": {"item": [{"name": n} for n in names]}}
-
-    assert find_ex99_1(index("aapl-20261030.htm", "aapl-20261030xex991.htm", "R1.htm")) == (
-        "aapl-20261030xex991.htm"
+    assert headers_url(1, "0000000001-26-000001").endswith(
+        "/000000000126000001/0000000001-26-000001-index-headers.html"
     )
-    assert find_ex99_1(index("a8-k.htm", "ex99-1.htm", "ex99-2.htm")) == "ex99-1.htm"
-    assert find_ex99_1(index("q3exhibit991.htm")) == "q3exhibit991.htm"
-    assert find_ex99_1(index("ex99-10.htm", "ex99-2.htm")) is None
-    assert find_ex99_1(index("ex991.pdf")) is None
+
+
+def headers(*docs: tuple[str, str]) -> str:
+    """Index headers as the SEC serves them: the SGML tags are HTML-escaped."""
+    blocks = "".join(
+        f"&lt;DOCUMENT&gt;\n&lt;TYPE&gt;{t}\n&lt;SEQUENCE&gt;{i}\n&lt;FILENAME&gt;{n}\n"
+        f"&lt;DESCRIPTION&gt;{t}\n&lt;/DOCUMENT&gt;\n"
+        for i, (t, n) in enumerate(docs, start=1)
+    )
+    return (
+        f"<html><body><pre>&lt;SEC-HEADER&gt;...&lt;/SEC-HEADER&gt;\n{blocks}</pre></body></html>"
+    )
+
+
+def test_find_exhibit_99_1_by_document_type() -> None:
+    nvda = headers(
+        ("8-K", "nvda-20261117.htm"), ("EX-99.1", "q3fy27pr.htm"), ("EX-99.2", "q3fy27cfo.htm")
+    )
+    ko = headers(("8-K", "ko-20261027.htm"), ("EX-99.1", "a2026q3earningsreleaseex-9.htm"))
+
+    assert find_ex99_1(nvda) == "q3fy27pr.htm"
+    assert find_ex99_1(ko) == "a2026q3earningsreleaseex-9.htm"
+    assert find_ex99_1(headers(("8-K", "a.htm"), ("EX-99.2", "b.htm"))) is None
+    assert find_ex99_1(headers(("EX-99.1", "release.pdf"))) is None

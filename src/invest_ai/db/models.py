@@ -1,7 +1,7 @@
 """Database tables (SPEC.md "Data model and document storage").
 
-Ingestion tables only; `valuation_runs` arrives in milestone 6 and the research
-tables in milestone 7. Timestamps are timezone-aware UTC.
+Ingestion tables, `peers` and `valuation_runs`; the research cache table arrives
+in milestone 7. Timestamps are timezone-aware UTC.
 """
 
 from __future__ import annotations
@@ -159,3 +159,33 @@ class RiskFreeRate(Base):
     observation_date: Mapped[date] = mapped_column(Date)
     value: Mapped[float] = mapped_column(Double)  # decimal: 0.0502 = 5.02%
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class Peer(Base):
+    """A company's peer for the multiples method. Filled by the research step."""
+
+    __tablename__ = "peers"
+    __table_args__ = (UniqueConstraint("company_id", "peer_company_id", name="uq_peers_pair"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"))
+    peer_company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"))
+    source: Mapped[str] = mapped_column(String(32))  # 10-K, SIC, full-text, LLM
+    evidence: Mapped[str | None] = mapped_column(Text)
+    rank: Mapped[int | None] = mapped_column(Integer)
+    validated: Mapped[bool] = mapped_column(default=False)
+
+
+class ValuationRunRow(Base):
+    """Every valuation run, with its inputs, so it can be reproduced."""
+
+    __tablename__ = "valuation_runs"
+    __table_args__ = (Index("ix_valuation_runs_company_created", "company_id", "created_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"))
+    created_at: Mapped[datetime] = _now_column()
+    company_type: Mapped[str] = mapped_column(String(16))
+    assumptions: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    results: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    code_version: Mapped[str] = mapped_column(String(64))

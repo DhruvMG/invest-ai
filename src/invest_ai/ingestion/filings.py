@@ -8,6 +8,7 @@ Per company (SPEC.md "Documents to ingest per company"):
 
 from __future__ import annotations
 
+import html
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -20,7 +21,10 @@ EARNINGS_LOOKBACK = timedelta(days=365)
 TEN_K_COUNT = 2
 TEN_Q_COUNT = 4
 
-EX99_1 = re.compile(r"ex(?:hibit)?[-_]?99[-_.]?0?1(?!\d)", re.IGNORECASE)
+HEADER_DOCUMENT = re.compile(
+    r"<TYPE>\s*(?P<type>[^\s<]+)\s*<SEQUENCE>\s*\d+\s*<FILENAME>\s*(?P<name>[^\s<]+)",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -126,14 +130,16 @@ def archive_url(cik: int, accession: str, document: str) -> str:
     return f"{ARCHIVES}/{cik}/{accession.replace('-', '')}/{document}"
 
 
-def index_url(cik: int, accession: str) -> str:
-    return archive_url(cik, accession, "index.json")
+def headers_url(cik: int, accession: str) -> str:
+    """The filing's index headers: every document with its type (EX-99.1, ...)."""
+    return archive_url(cik, accession, f"{accession}-index-headers.html")
 
 
-def find_ex99_1(index_payload: Mapping[str, Any]) -> str | None:
-    """The Exhibit 99.1 file in a filing's index.json, found by its name."""
-    names = [
-        str(item.get("name", "")) for item in index_payload.get("directory", {}).get("item", [])
-    ]
-    matches = [n for n in names if n.lower().endswith((".htm", ".html")) and EX99_1.search(n)]
-    return min(matches, key=len) if matches else None
+def find_ex99_1(index_headers: str) -> str | None:
+    """The Exhibit 99.1 file named in a filing's index headers. File names are
+    arbitrary (e.g. q3fy27pr.htm), so the document type is what identifies it."""
+    text = html.unescape(index_headers)
+    for match in HEADER_DOCUMENT.finditer(text):
+        if match["type"].upper() == "EX-99.1" and match["name"].lower().endswith((".htm", ".html")):
+            return match["name"]
+    return None
