@@ -5,8 +5,11 @@ from typing import Any
 
 from invest_ai.ingestion.filings import (
     archive_url,
+    filings_complete,
     find_ex99_1,
     headers_url,
+    merge_older_filings,
+    older_filings_pages,
     parse_submissions,
     select_earnings_releases,
     select_primary,
@@ -123,3 +126,35 @@ def test_find_exhibit_99_1_by_document_type() -> None:
     assert find_ex99_1(ko) == "a2026q3earningsreleaseex-9.htm"
     assert find_ex99_1(headers(("8-K", "a.htm"), ("EX-99.2", "b.htm"))) is None
     assert find_ex99_1(headers(("EX-99.1", "release.pdf"))) is None
+
+
+def test_older_pages_read_when_recent_list_misses_a_10k() -> None:
+    frequent = submissions(
+        ("k1", "10-K", "2026-02-13", ""),
+        *((f"q{i}", "10-Q", f"2026-0{i}-01", "") for i in range(1, 5)),
+        *((f"n{i}", "424B2", "2026-03-01", "") for i in range(3)),
+    )
+    frequent["filings"]["files"] = [
+        {"name": "p1.json", "filingFrom": "2025-11-24", "filingTo": "2025-12-22"},
+        {"name": "p2.json", "filingFrom": "2025-01-02", "filingTo": "2025-11-21"},
+        {"name": "p3.json", "filingFrom": "2023-01-02", "filingTo": "2024-12-01"},
+    ]
+
+    assert older_filings_pages(ESTABLISHED, date(2024, 12, 25)) == []  # complete already
+    # p3 ends before the two-year cut-off
+    assert older_filings_pages(frequent, date(2024, 12, 25)) == ["p1.json", "p2.json"]
+
+    no_10k = submissions(("n9", "424B2", "2025-12-01", ""))["filings"]["recent"]
+    merged = merge_older_filings(frequent, no_10k)
+    assert not filings_complete(merged)
+
+    older = submissions(
+        ("n8", "424B2", "2025-03-01", ""),
+        ("k0", "10-K", "2025-02-14", ""),
+    )["filings"]["recent"]
+    merged = merge_older_filings(merged, older)
+    _, filings = parse_submissions(merged)
+
+    assert filings_complete(merged)
+    assert [f.accession for f in select_primary(filings)][:2] == ["k1", "k0"]
+    assert {"n8", "n9"}.isdisjoint(f.accession for f in filings)  # only forms we ingest

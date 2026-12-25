@@ -102,6 +102,105 @@ def value(
     _print_valuation(run, run_id)
 
 
+@app.command()
+def research(
+    ticker: str,
+    only: str | None = typer.Option(
+        None, "--only", help="Comma-separated tasks: profile, risks, themes, peers, explainer."
+    ),
+    batch: bool = typer.Option(False, "--batch", help="Use the Message Batches API (half price)."),
+    show: bool = typer.Option(False, "--show", help="Print the research outputs."),
+) -> None:
+    """Run the LLM research tasks; prints citation-check rates and token cost."""
+    from datetime import UTC, datetime
+
+    from invest_ai.ingestion.service import default_deps
+    from invest_ai.ingestion.valuation_inputs import NotIngestedError
+    from invest_ai.research.llm import AnthropicBackend
+    from invest_ai.research.service import ResearchDeps
+    from invest_ai.research.service import research as run_research
+    from invest_ai.research.spend import spent_today
+
+    deps = default_deps()
+    tasks = [t.strip() for t in only.split(",")] if only else None
+    backend = AnthropicBackend(on_wait=lambda status: console.log(status))
+
+    def on_round(number: int, requests: int) -> None:
+        console.print(f"Batch round {number}: sending {requests} requests (this can take a while)")
+
+    try:
+        with console.status(f"Researching {ticker.upper()}..."):
+            report = run_research(
+                ticker, ResearchDeps(deps, backend), only=tasks, batch=batch, on_round=on_round
+            )
+    except (NotIngestedError, ValueError) as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1) from None
+    finally:
+        deps.sec.close()
+
+    table = Table(title=f"{report.ticker} research")
+    for column in ("Task", "Action", "Citations valid", "Detail"):
+        table.add_column(column)
+    colours = {
+        "cached": "green",
+        "ran": "cyan",
+        "waiting": "yellow",
+        "skipped": "dim",
+        "failed": "red",
+    }
+    for t in report.tasks:
+        rate = "—" if t.citations_valid is None else f"{t.citations_valid:.0%}"
+        table.add_row(t.kind, f"[{colours[t.action]}]{t.action}[/]", rate, t.detail)
+    console.print(table)
+    s = report.stats
+    with deps.session_factory() as session:
+        today_total = spent_today(session, datetime.now(UTC))
+    console.print(
+        f"LLM calls: {s.calls} new, {s.reused} reused · tokens in {s.input_tokens:,}, "
+        f"out {s.output_tokens:,} · cost ${s.cost_usd:.4f} · spent today ${today_total:.4f}"
+    )
+    if report.batch_rounds:
+        console.print(f"Batch rounds: {report.batch_rounds}")
+    for error in report.batch_errors:
+        console.print(f"[yellow]batch: {error}[/yellow]")
+    if report.stopped:
+        console.print(f"[red]{report.stopped}[/red]")
+    if show:
+        _print_research(report.ticker)
+    console.print(f"[dim]{DISCLAIMER}[/dim]")
+
+
+def _print_research(ticker: str) -> None:
+    from invest_ai.db import repositories as repo
+    from invest_ai.ingestion.service import default_deps
+    from invest_ai.research.cache import latest_outputs
+
+    deps = default_deps()
+    with deps.session_factory() as session:
+        company = repo.get_company(session, ticker)
+        outputs = latest_outputs(session, company.id) if company else {}
+    deps.sec.close()
+    for kind, row in outputs.items():
+        console.rule(kind)
+        out = row.output
+        for key in ("claims", "changes", "risks", "findings", "competitors"):
+            for item in out.get(key, []):
+                label = item.get("topic") or item.get("change") or item.get("kind") or ""
+                title = f"{item['title']}: " if item.get("title") else ""
+                text = item.get("claim") or item.get("name")
+                console.print(f"- [bold]{label}[/bold] {title}{text}")
+        for peer in out.get("peers", []):
+            mark = "ok" if peer["validated"] else f"dropped: {peer['not_used_because']}"
+            console.print(
+                f"- {peer['ticker']} ({', '.join(peer['sources'])}): {peer['reason']} [{mark}]"
+            )
+        for paragraph in out.get("paragraphs", []):
+            console.print(paragraph)
+        if out.get("note"):
+            console.print(f"[dim]{out['note']}[/dim]")
+
+
 def _money(x: float | None) -> str:
     return "—" if x is None else f"{x:,.2f}"
 

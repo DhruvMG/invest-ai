@@ -23,6 +23,7 @@ from invest_ai.config import get_settings
 
 TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik:010d}.json"
+SUBMISSIONS_PAGE_URL = "https://data.sec.gov/submissions/{name}"
 COMPANYFACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"
 
 MAX_REQUESTS_PER_SECOND = 10.0
@@ -130,6 +131,10 @@ class SecClient:
 
     def submissions(self, cik: int) -> dict[str, Any]:
         return self.get_json(SUBMISSIONS_URL.format(cik=cik))
+
+    def submissions_page(self, name: str) -> dict[str, Any]:
+        """An older submissions page named in `filings.files`."""
+        return self.get_json(SUBMISSIONS_PAGE_URL.format(name=name))
 
     def companyfacts(self, cik: int) -> dict[str, Any]:
         return self.get_json(COMPANYFACTS_URL.format(cik=cik))

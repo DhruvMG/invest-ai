@@ -149,6 +149,7 @@ Postgres holds metadata, normalised financials and results. The object store hol
 | `documents` | company\_id, accession (unique), form, filed\_at, period\_of\_report, item\_codes, storage\_uri, text\_uri, sha256, sections (JSONB offsets) | 10-K, 10-Q, 8-K Ex 99.1 |
 | `valuation_runs` | company\_id, created\_at, company\_type, assumptions (JSONB), results (JSONB), code\_version | Every run is reproducible |
 | `research_outputs` | company\_id, kind, input\_hash, prompt\_version, model, output (JSONB), citations\_valid, created\_at | Cache key = kind + input\_hash + prompt\_version + model |
+| `llm_calls` | company\_id, task, model, request\_hash, input/output/cache tokens, batch, cost\_usd, response (JSONB), created\_at | One row per LLM request: spend for the daily cap, and the response so an interrupted or batched run resumes |
 | `peers` | company\_id, peer\_company\_id, source (10-K / SIC / full-text / LLM), evidence, rank, validated | Feeds the multiples method |
 | `ingestion_jobs` | id, company\_id, status, step, error, started\_at, finished\_at | Polled by the UI |
 | `risk_free_rates` | series, observation\_date (unique together), value, fetched\_at | One FRED DGS10 observation per date, so a valuation can use the rate for its own date |
@@ -411,10 +412,12 @@ The LLM reads filings and writes research. Every factual claim must cite a filin
 | Output | Input sections | What it produces |
 | --- | --- | --- |
 | Business profile | Latest 10-K Item 1 | How the company makes money, segments, customers, geography, in plain English (≤ 250 words) |
-| Peer set | 10-K Item 1 competition text + SIC candidates + full-text search hits | 5–10 ranked peers, each with a reason and evidence (see pipeline below) |
+| Peer set | 10-K Item 1 competition text + SIC candidates + full-text search hits | Up to 10 ranked peers (aim 5–10), each with a reason and evidence (see pipeline below) |
 | Risk-factor changes | Item 1A of the last two 10-Ks | Risks added, removed and materially reworded, each with both quotes |
 | Management themes | Item 7 (MD&A) of the latest 10-K and 10-Qs + earnings releases (8-K Ex 99.1) | Recurring themes, guidance changes and tone shifts quarter over quarter |
 | Valuation explainer | `valuation_runs.results` (JSON only, no filings) | Why methods were skipped, what drives the range, what the reverse DCF implies. Numbers must match the JSON exactly |
+
+For risk-factor changes, code first lines up the two years' Item 1A paragraphs (fuzzy matching) and sends only the added, removed and reworded paragraphs; the LLM records which changes are material. Item 1A often runs past 100,000 characters, so this keeps requests small.
 
 When only one annual risk-factor source exists (a company’s first year after listing), the risk-factor output summarises the main risks and says “first annual disclosure; no year-on-year comparison yet” instead of a comparison.
 
@@ -442,9 +445,9 @@ Every output uses structured output (Anthropic tool use with a JSON schema and a
 **Peer pipeline (`research/peers.py`)**
 
 1. **Named competitors:** the LLM extracts company names from 10-K Item 1 (usually a section called Competition), each with its quote.
-2. **Same industry:** pull other companies with the same 4-digit SIC code. If there are fewer than 5, widen to the 3-digit code. Rank by market cap closeness.
+2. **Same industry:** pull other companies with the same 4-digit SIC code (EDGAR company list by SIC). If there are fewer than 5, widen to the 3-digit code. Rank by market cap closeness, using public float from the XBRL frames API (`dei:EntityPublicFloat`) as the size measure.
 3. **Named by others:** use EDGAR full-text search for 10-Ks from the last 2 years that mention the company’s name near “compet”. Their filers become candidates.
-4. **Rank:** the LLM merges the candidates and returns 5–10 peers, each with a one-line reason and which sources it came from. It may not add a company that isn’t in the candidate list.
+4. **Rank:** the LLM merges the candidates and returns up to 10 peers (aiming for 5–10), each with a one-line reason and which sources it came from. It may not add a company that isn’t in the candidate list, and it leaves out candidates whose business or scale makes their multiples meaningless, even if fewer than 5 remain; the multiples method then reports insufficient peers rather than a misleading value.
 5. **Validate:** every peer must resolve to a CIK and ticker in `company_tickers.json` and have XBRL financials. Drop the rest.
 6. Ingest the validated peers’ financials and market data (no documents) so the multiples method can use them.
 
@@ -455,7 +458,7 @@ Every output uses structured output (Anthropic tool use with a JSON schema and a
 - Cache every output in `research_outputs`, keyed by input hash + prompt version + model. A repeat request costs nothing.
 - Log tokens in and out per call. Show the running cost on the CLI.
 - Prompts live as versioned files in `research/prompts/` (e.g. `peers_v1.md`). Changing a prompt means bumping its version.
-- Model name, max tokens and temperature (default 0) come from config.
+- Model name and max tokens come from config. No temperature is sent: current Claude models reject one, and repeat requests are served from the cache instead.
 
 **Model and cost controls**
 

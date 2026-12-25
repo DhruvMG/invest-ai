@@ -8,15 +8,26 @@ Writes to tests/fixtures/sec/:
   tags the XBRL mapping reads (all units kept, so unit filtering is tested too).
 
 Makes 6 SEC requests through the rate-limited client.
+
+    python scripts/record_fixtures.py --search
+
+Records only the peer-search fixtures (3 requests):
+- sic_2086.xml: the first page of companies with SIC 2086 (KO's), first 10 entries.
+- frames_public_float.json: public float, trimmed to CIKs in company_tickers.json.
+- full_text_coca_cola.json: full-text search hits for KO, first 10.
 """
 
 from __future__ import annotations
 
+import argparse
 import json
+import xml.etree.ElementTree as ET
+from datetime import date
 from pathlib import Path
 from typing import Any
 
 from invest_ai.financials.xbrl_mapping import DEBT_TAGS, DEI_SHARES_TAG, TAGS
+from invest_ai.sources.edgar_search import FRAMES_URL, full_text_url, sic_page_url
 from invest_ai.sources.sec_edgar import SecClient
 
 DEMO_TICKERS = ("AAPL", "KO", "JPM", "NVDA", "ANT")
@@ -54,9 +65,45 @@ def write(name: str, payload: dict[str, Any]) -> None:
     print(f"wrote {path.relative_to(OUT_DIR.parents[2])} ({path.stat().st_size / 1e3:,.0f} kB)")
 
 
+SEARCH_ENTRIES = 10
+SEARCH_DAY = date(2026, 12, 25)
+ATOM = "http://www.w3.org/2005/Atom"
+
+
+def trim_atom(atom: bytes, keep: int) -> bytes:
+    ET.register_namespace("", ATOM)
+    root = ET.fromstring(atom)
+    for entry in root.findall(f"{{{ATOM}}}entry")[keep:]:
+        root.remove(entry)
+    return ET.tostring(root, encoding="utf-8", xml_declaration=True)
+
+
+def record_search(client: SecClient) -> None:
+    sic = trim_atom(client.get_bytes(sic_page_url(2086, 0)), SEARCH_ENTRIES)
+    (OUT_DIR / "sic_2086.xml").write_bytes(sic)
+    print(f"wrote sic_2086.xml ({len(sic) / 1e3:,.0f} kB)")
+
+    tickers = json.loads((OUT_DIR / "company_tickers.json").read_text(encoding="utf-8"))
+    known = {int(r["cik_str"]) for r in tickers.values()}
+    frames = client.get_json(FRAMES_URL.format(year=SEARCH_DAY.year - 1))
+    frames["data"] = [row for row in frames["data"] if int(row["cik"]) in known]
+    write("frames_public_float.json", frames)
+
+    hits = client.get_json(full_text_url("Coca-Cola", SEARCH_DAY))
+    hits["hits"]["hits"] = hits["hits"]["hits"][:SEARCH_ENTRIES]
+    hits.pop("aggregations", None)
+    write("full_text_coca_cola.json", hits)
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--search", action="store_true", help="record peer-search fixtures only")
+    args = parser.parse_args()
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     with SecClient.from_settings() as client:
+        if args.search:
+            record_search(client)
+            return
         tickers = client.company_tickers()
         write("company_tickers.json", trim_tickers(tickers))
         ciks = {r["ticker"]: int(r["cik_str"]) for r in tickers.values()}

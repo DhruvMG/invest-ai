@@ -39,11 +39,23 @@ class Settings(BaseSettings):
     sec_user_agent: str | None = None
     fred_api_key: SecretStr | None = None
 
-    # LLM
+    # LLM. No temperature setting: current Claude models reject one, and repeat
+    # requests are served from the research_outputs cache instead.
     anthropic_api_key: SecretStr | None = None
     llm_model: str = "claude-haiku-5-5"
-    llm_temperature: float = 0.0
+    # Per-task overrides (LLM_MODEL_PEERS etc.), for a task whose citation rate
+    # stays below target. Forced tool use needs a model that accepts it.
+    llm_model_profile: str | None = None
+    llm_model_peers: str | None = None
+    llm_model_risks: str | None = None
+    llm_model_themes: str | None = None
+    llm_model_explainer: str | None = None
+    llm_max_tokens: int = 8000
     llm_daily_budget_usd: float = 1.0
+    # USD per million tokens, (input, output), by model. Cache reads cost 0.1x
+    # input, cache writes 1.25x, batches half. A model missing here can't run,
+    # because its spend couldn't be counted against the daily cap.
+    llm_prices: dict[str, tuple[float, float]] = {"claude-haiku-5-5": (0.10, 0.50)}
 
     # App
     app_access_code: SecretStr | None = None
@@ -56,6 +68,10 @@ class Settings(BaseSettings):
                 "DATABASE_URL is not set. Put the Neon connection string in .env."
             )
         return self.database_url
+
+    def llm_model_for(self, task: str) -> str:
+        override: str | None = getattr(self, f"llm_model_{task}", None)
+        return override or self.llm_model
 
     def require_sec_user_agent(self) -> str:
         if not self.sec_user_agent:

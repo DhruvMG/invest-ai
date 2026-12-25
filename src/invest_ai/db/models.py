@@ -1,7 +1,8 @@
 """Database tables (SPEC.md "Data model and document storage").
 
-Ingestion tables, `peers` and `valuation_runs`; the research cache table arrives
-in milestone 7. Timestamps are timezone-aware UTC.
+Ingestion tables, `peers`, `valuation_runs`, the research cache
+(`research_outputs`) and the LLM spend log (`llm_calls`). Timestamps are
+timezone-aware UTC.
 """
 
 from __future__ import annotations
@@ -189,3 +190,54 @@ class ValuationRunRow(Base):
     assumptions: Mapped[dict[str, Any]] = mapped_column(JSONB)
     results: Mapped[dict[str, Any]] = mapped_column(JSONB)
     code_version: Mapped[str] = mapped_column(String(64))
+
+
+class ResearchOutput(Base):
+    """A checked LLM research output. Cache key: kind + input hash + prompt version + model."""
+
+    __tablename__ = "research_outputs"
+    __table_args__ = (
+        UniqueConstraint(
+            "company_id",
+            "kind",
+            "input_hash",
+            "prompt_version",
+            "model",
+            name="uq_research_outputs_key",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"))
+    kind: Mapped[str] = mapped_column(String(32))  # profile, peers, risks, themes, explainer
+    input_hash: Mapped[str] = mapped_column(String(64))
+    prompt_version: Mapped[str] = mapped_column(String(64))
+    model: Mapped[str] = mapped_column(String(64))
+    output: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    citations_valid: Mapped[float | None] = mapped_column(Double)
+    created_at: Mapped[datetime] = _now_column()
+
+
+class LlmCall(Base):
+    """One LLM request: tokens and cost for the daily cap, and the raw response,
+    so an interrupted or batched run can pick up where it stopped."""
+
+    __tablename__ = "llm_calls"
+    __table_args__ = (
+        Index("ix_llm_calls_created", "created_at"),
+        Index("ix_llm_calls_request_hash", "request_hash"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    company_id: Mapped[int | None] = mapped_column(ForeignKey("companies.id"))
+    task: Mapped[str] = mapped_column(String(32))
+    model: Mapped[str] = mapped_column(String(64))
+    request_hash: Mapped[str] = mapped_column(String(64))
+    input_tokens: Mapped[int] = mapped_column(Integer)
+    output_tokens: Mapped[int] = mapped_column(Integer)
+    cache_read_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    cache_write_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    batch: Mapped[bool] = mapped_column(default=False)
+    cost_usd: Mapped[float] = mapped_column(Double)
+    response: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = _now_column()

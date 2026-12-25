@@ -20,6 +20,9 @@ EARNINGS_ITEM = "2.02"
 EARNINGS_LOOKBACK = timedelta(days=365)
 TEN_K_COUNT = 2
 TEN_Q_COUNT = 4
+PRIMARY_FORMS = frozenset({"10-K", "10-Q", "S-1", "424B4"})
+OLDER_PAGES_MAX = 15
+OLDER_PAGES_YEARS = 2
 
 HEADER_DOCUMENT = re.compile(
     r"<TYPE>\s*(?P<type>[^\s<]+)\s*<SEQUENCE>\s*\d+\s*<FILENAME>\s*(?P<name>[^\s<]+)",
@@ -90,6 +93,43 @@ def parse_submissions(payload: Mapping[str, Any]) -> tuple[CompanyProfile, list[
             )
         )
     return profile, filings
+
+
+def _count_form(recent: Mapping[str, Any], form: str) -> int:
+    return sum(1 for f in recent.get("form", []) if f == form)
+
+
+def filings_complete(payload: Mapping[str, Any]) -> bool:
+    """Whether the payload's filing list holds the 10-Ks and 10-Qs we ingest."""
+    recent = payload.get("filings", {}).get("recent", {})
+    return _count_form(recent, "10-K") >= TEN_K_COUNT and _count_form(recent, "10-Q") >= TEN_Q_COUNT
+
+
+def older_filings_pages(payload: Mapping[str, Any], since: date) -> list[str]:
+    """Older submissions pages to read, newest first, when the recent list misses
+    filings we ingest. Frequent filers (JPM files thousands of 424B2 notes a
+    month) push the previous 10-K many pages back. Pages ending before `since`
+    are skipped, and at most OLDER_PAGES_MAX are read."""
+    if filings_complete(payload):
+        return []
+    pages = payload.get("filings", {}).get("files") or []
+    names = [
+        str(page["name"]) for page in pages if (_date(page.get("filingTo")) or date.max) >= since
+    ]
+    return names[:OLDER_PAGES_MAX]
+
+
+def merge_older_filings(payload: dict[str, Any], page: Mapping[str, Any]) -> dict[str, Any]:
+    """The submissions payload with an older page's 10-K, 10-Q, S-1 and 424B4 rows
+    appended to the recent list (only the forms we ingest, to keep it small)."""
+    recent = payload["filings"]["recent"]
+    keep = [i for i, form in enumerate(page.get("form", [])) if form in PRIMARY_FORMS]
+    merged = {
+        column: [*values, *(page[column][i] for i in keep)]
+        for column, values in recent.items()
+        if column in page
+    }
+    return {**payload, "filings": {**payload["filings"], "recent": merged}}
 
 
 def _latest(filings: Sequence[Filing], form: str, count: int) -> list[Filing]:

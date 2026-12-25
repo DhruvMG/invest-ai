@@ -22,6 +22,9 @@ dev = ["pytest", "pytest-cov", "respx", "moto[s3]", "ruff", "mypy", "pre-commit"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+"invest_ai.research" = ["prompts/*.md"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = [

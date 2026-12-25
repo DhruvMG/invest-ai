@@ -23,8 +23,17 @@ def test_settings_load_without_env(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.anthropic_api_key is None
     assert settings.s3_prefix == "dev/"
     assert settings.llm_model == "claude-haiku-5-5"
-    assert settings.llm_temperature == 0.0
     assert settings.llm_daily_budget_usd == 1.0
+    assert settings.llm_prices["claude-haiku-5-5"] == (0.10, 0.50)
+
+
+def test_per_task_model_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+    monkeypatch.setenv("LLM_MODEL_PEERS", "claude-sonnet-5")
+    settings = Settings(_env_file=None)
+
+    assert settings.llm_model_for("peers") == "claude-sonnet-5"
+    assert settings.llm_model_for("profile") == "claude-haiku-5-5"
 
 
 def test_require_database_url_raises_when_missing(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -27,10 +27,14 @@ from invest_ai.financials.normalized import NormalizedFinancials
 from invest_ai.financials.xbrl_mapping import normalize
 from invest_ai.ingestion.beta import beta_from_closes
 from invest_ai.ingestion.filings import (
+    OLDER_PAGES_YEARS,
     Filing,
     archive_url,
+    filings_complete,
     find_ex99_1,
     headers_url,
+    merge_older_filings,
+    older_filings_pages,
     parse_submissions,
     select_earnings_releases,
     select_primary,
@@ -252,6 +256,11 @@ class _Run:
         action: Action = "cached"
         if payload is None:
             payload = self.deps.sec.submissions(cik)
+            since = self.now.date() - timedelta(days=365 * OLDER_PAGES_YEARS)
+            for page in older_filings_pages(payload, since):
+                payload = merge_older_filings(payload, self.deps.sec.submissions_page(page))
+                if filings_complete(payload):
+                    break
             action = "fetched"
         profile, self.filings = parse_submissions(payload)
         if action == "fetched":

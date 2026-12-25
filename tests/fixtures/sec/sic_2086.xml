@@ -1,0 +1,223 @@
+<?xml version='1.0' encoding='utf-8'?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+    <author>
+      <email>webmaster@sec.gov</email>
+      <name>Webmaster</name>
+    </author>
+    <entry>
+      <content type="text/xml">
+        <company-info>
+          <addresses>
+            <address type="business">
+              <state>OK</state>
+            </address>
+            <address type="mailing" />
+          </addresses>
+          <cik>0000825811</cik>
+          <name>ALL AMERICAN BOTTLING CORP</name>
+          <sic>2086</sic>
+          <state>OK</state>
+        </company-info>
+      </content>
+      <id>urn:tag:www.sec.gov:cik=0000825811</id>
+      <link href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=0000825811&amp;owner=exclude&amp;hidefilings=0" type="text/html" />
+      <summary type="html">&lt;strong&gt;CIK:&lt;/strong&gt; 0000825811, &lt;strong&gt;State:&lt;/strong&gt; OK</summary>
+      <title>ALL AMERICAN BOTTLING CORP</title>
+      <updated>2026-12-24T21:28:35-05:00</updated>
+    </entry>
+    <entry>
+      <content type="text/xml">
+        <company-info>
+          <addresses>
+            <address type="business">
+              <state>NC</state>
+            </address>
+            <address type="mailing" />
+          </addresses>
+          <cik>0002085470</cik>
+          <name>Alternative Canning Solutions dba Aqua Beato</name>
+          <sic>2086</sic>
+          <state>NC</state>
+        </company-info>
+      </content>
+      <id>urn:tag:www.sec.gov:cik=0002085470</id>
+      <link href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=0002085470&amp;owner=exclude&amp;hidefilings=0" type="text/html" />
+      <summary type="html">&lt;strong&gt;CIK:&lt;/strong&gt; 0002085470, &lt;strong&gt;State:&lt;/strong&gt; NC</summary>
+      <title>Alternative Canning Solutions dba Aqua Beato</title>
+      <updated>2026-12-24T21:28:35-05:00</updated>
+    </entry>
+    <entry>
+      <content type="text/xml">
+        <company-info>
+          <addresses>
+            <address type="business">
+              <state>F3</state>
+            </address>
+            <address type="mailing" />
+          </addresses>
+          <cik>0000925261</cik>
+          <name>ANDINA BOTTLING CO INC</name>
+          <sic>2086</sic>
+          <state>F3</state>
+        </company-info>
+      </content>
+      <id>urn:tag:www.sec.gov:cik=0000925261</id>
+      <link href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=0000925261&amp;owner=exclude&amp;hidefilings=0" type="text/html" />
+      <summary type="html">&lt;strong&gt;CIK:&lt;/strong&gt; 0000925261, &lt;strong&gt;State:&lt;/strong&gt; F3</summary>
+      <title>ANDINA BOTTLING CO INC</title>
+      <updated>2026-12-24T21:28:35-05:00</updated>
+    </entry>
+    <entry>
+      <content type="text/xml">
+        <company-info>
+          <addresses>
+            <address type="business">
+              <state>PA</state>
+            </address>
+            <address type="mailing" />
+          </addresses>
+          <cik>0000823844</cik>
+          <name>AQUAPENN SPRING WATER COMPANY INC</name>
+          <sic>2086</sic>
+          <state>PA</state>
+        </company-info>
+      </content>
+      <id>urn:tag:www.sec.gov:cik=0000823844</id>
+      <link href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=0000823844&amp;owner=exclude&amp;hidefilings=0" type="text/html" />
+      <summary type="html">&lt;strong&gt;CIK:&lt;/strong&gt; 0000823844, &lt;strong&gt;State:&lt;/strong&gt; PA</summary>
+      <title>AQUAPENN SPRING WATER COMPANY INC</title>
+      <updated>2026-12-24T21:28:35-05:00</updated>
+    </entry>
+    <entry>
+      <content type="text/xml">
+        <company-info>
+          <addresses>
+            <address type="business">
+              <state>A1</state>
+            </address>
+            <address type="mailing" />
+          </addresses>
+          <cik>0001048701</cik>
+          <formerly-names>&lt;name&gt;AVANI INTERN GROUP INC&lt;/name&gt;&lt;last_date&gt;Mon Apr 19 1999 00:00:00 GMT+0000 (Coordinated Universal Time)&lt;/last_date&gt;&lt;name&gt;AVANI INTERNATIONAL GROUP INC&lt;/name&gt;&lt;last_date&gt;Wed Mar 31 1999 00:00:00 GMT+0000 (Coordinated Universal Time)&lt;/last_date&gt;</formerly-names>
+          <name>AVANI INTERNATIONAL GROUP INC //</name>
+          <sic>2086</sic>
+          <state>A1</state>
+        </company-info>
+      </content>
+      <id>urn:tag:www.sec.gov:cik=0001048701</id>
+      <link href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=0001048701&amp;owner=exclude&amp;hidefilings=0" type="text/html" />
+      <summary type="html">&lt;strong&gt;CIK:&lt;/strong&gt; 0001048701, &lt;strong&gt;State:&lt;/strong&gt; A1&lt;br /&gt;formerly: AVANI INTERN GROUP INC (filings through Mon Apr 19 1999 00:00:00 GMT+0000 (Coordinated Universal Time))&lt;br /&gt;AVANI INTERNATIONAL GROUP INC (filings through Wed Mar 31 1999 00:00:00 GMT+0000 (Coordinated Universal Time))&lt;br /&gt;</summary>
+      <title>AVANI INTERNATIONAL GROUP INC //</title>
+      <updated>2026-12-24T21:28:35-05:00</updated>
+    </entry>
+    <entry>
+      <content type="text/xml">
+        <company-info>
+          <addresses>
+            <address type="business">
+              <state>F4</state>
+            </address>
+            <address type="mailing" />
+          </addresses>
+          <cik>0002053906</cik>
+          <name>Bialgo Commercial Operation Management CO., Ltd</name>
+          <sic>2086</sic>
+          <state>F4</state>
+        </company-info>
+      </content>
+      <id>urn:tag:www.sec.gov:cik=0002053906</id>
+      <link href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=0002053906&amp;owner=exclude&amp;hidefilings=0" type="text/html" />
+      <summary type="html">&lt;strong&gt;CIK:&lt;/strong&gt; 0002053906, &lt;strong&gt;State:&lt;/strong&gt; F4</summary>
+      <title>Bialgo Commercial Operation Management CO., Ltd</title>
+      <updated>2026-12-24T21:28:35-05:00</updated>
+    </entry>
+    <entry>
+      <content type="text/xml">
+        <company-info>
+          <addresses>
+            <address type="business">
+              <state>CO</state>
+            </address>
+            <address type="mailing" />
+          </addresses>
+          <cik>0002029586</cik>
+          <name>Blue Line Holdings, Inc.</name>
+          <sic>2086</sic>
+          <state>CO</state>
+        </company-info>
+      </content>
+      <id>urn:tag:www.sec.gov:cik=0002029586</id>
+      <link href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=0002029586&amp;owner=exclude&amp;hidefilings=0" type="text/html" />
+      <summary type="html">&lt;strong&gt;CIK:&lt;/strong&gt; 0002029586, &lt;strong&gt;State:&lt;/strong&gt; CO</summary>
+      <title>Blue Line Holdings, Inc.</title>
+      <updated>2026-12-24T21:28:35-05:00</updated>
+    </entry>
+    <entry>
+      <content type="text/xml">
+        <company-info>
+          <addresses>
+            <address type="business">
+              <state>OK</state>
+            </address>
+            <address type="mailing" />
+          </addresses>
+          <cik>0000825813</cik>
+          <name>BROWNE BOTTLING CO</name>
+          <sic>2086</sic>
+          <state>OK</state>
+        </company-info>
+      </content>
+      <id>urn:tag:www.sec.gov:cik=0000825813</id>
+      <link href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=0000825813&amp;owner=exclude&amp;hidefilings=0" type="text/html" />
+      <summary type="html">&lt;strong&gt;CIK:&lt;/strong&gt; 0000825813, &lt;strong&gt;State:&lt;/strong&gt; OK</summary>
+      <title>BROWNE BOTTLING CO</title>
+      <updated>2026-12-24T21:28:35-05:00</updated>
+    </entry>
+    <entry>
+      <content type="text/xml">
+        <company-info>
+          <addresses>
+            <address type="business">
+              <state>C1</state>
+            </address>
+            <address type="mailing" />
+          </addresses>
+          <cik>0000898721</cik>
+          <name>BUENOS AIRES BOTTLING CO INC</name>
+          <sic>2086</sic>
+          <state>C1</state>
+        </company-info>
+      </content>
+      <id>urn:tag:www.sec.gov:cik=0000898721</id>
+      <link href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=0000898721&amp;owner=exclude&amp;hidefilings=0" type="text/html" />
+      <summary type="html">&lt;strong&gt;CIK:&lt;/strong&gt; 0000898721, &lt;strong&gt;State:&lt;/strong&gt; C1</summary>
+      <title>BUENOS AIRES BOTTLING CO INC</title>
+      <updated>2026-12-24T21:28:35-05:00</updated>
+    </entry>
+    <entry>
+      <content type="text/xml">
+        <company-info>
+          <addresses>
+            <address type="business">
+              <state>C1</state>
+            </address>
+            <address type="mailing" />
+          </addresses>
+          <cik>0000909333</cik>
+          <name>BUENOS AIRES BOTTLING CO INC/ADR</name>
+          <sic>2086</sic>
+          <state>C1</state>
+        </company-info>
+      </content>
+      <id>urn:tag:www.sec.gov:cik=0000909333</id>
+      <link href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=0000909333&amp;owner=exclude&amp;hidefilings=0" type="text/html" />
+      <summary type="html">&lt;strong&gt;CIK:&lt;/strong&gt; 0000909333, &lt;strong&gt;State:&lt;/strong&gt; C1</summary>
+      <title>BUENOS AIRES BOTTLING CO INC/ADR</title>
+      <updated>2026-12-24T21:28:35-05:00</updated>
+    </entry>
+    <id>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;SIC=2086&amp;type=10-K&amp;owner=include&amp;count=100</id>
+    <link href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;SIC=2086&amp;type=10-K&amp;owner=include&amp;count=100&amp;start=0&amp;output=atom" rel="self" type="application/atom+xml" />
+    <link href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;SIC=2086&amp;type=10-K&amp;owner=include&amp;count=100&amp;start=0" rel="alternate" type="text/html" />
+    <title>Company Search Feed</title>
+    <updated>2026-12-24T21:28:35-05:00</updated>
+</feed>
