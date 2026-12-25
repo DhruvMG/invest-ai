@@ -15,6 +15,11 @@ Records only the peer-search fixtures (3 requests):
 - sic_2086.xml: the first page of companies with SIC 2086 (KO's), first 10 entries.
 - frames_public_float.json: public float, trimmed to CIKs in company_tickers.json.
 - full_text_coca_cola.json: full-text search hits for KO, first 10.
+
+    python scripts/record_fixtures.py --peers
+
+Records only companyfacts for peers that exercise XBRL fallbacks (3 requests):
+AVGO (ProfitLoss net income, summed D&A) and COKE (stale cover-page shares).
 """
 
 from __future__ import annotations
@@ -26,16 +31,17 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from invest_ai.financials.xbrl_mapping import DEBT_TAGS, DEI_SHARES_TAG, TAGS
+from invest_ai.financials.xbrl_mapping import DEBT_TAGS, DEI_SHARES_TAG, PART_TAGS, TAGS
 from invest_ai.sources.edgar_search import FRAMES_URL, full_text_url, sic_page_url
 from invest_ai.sources.sec_edgar import SecClient
 
 DEMO_TICKERS = ("AAPL", "KO", "JPM", "NVDA", "ANT")
+PEER_TICKERS = ("AVGO", "COKE")
 EXTRA_TICKER_ROWS = 300
 OUT_DIR = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "sec"
 
 KEEP = {
-    "us-gaap": {t for tags in TAGS.values() for t in tags} | DEBT_TAGS,
+    "us-gaap": {t for tags in TAGS.values() for t in tags} | DEBT_TAGS | PART_TAGS,
     "dei": {DEI_SHARES_TAG},
 }
 
@@ -98,6 +104,7 @@ def record_search(client: SecClient) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--search", action="store_true", help="record peer-search fixtures only")
+    parser.add_argument("--peers", action="store_true", help="record peer companyfacts only")
     args = parser.parse_args()
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     with SecClient.from_settings() as client:
@@ -105,9 +112,10 @@ def main() -> None:
             record_search(client)
             return
         tickers = client.company_tickers()
-        write("company_tickers.json", trim_tickers(tickers))
         ciks = {r["ticker"]: int(r["cik_str"]) for r in tickers.values()}
-        for ticker in DEMO_TICKERS:
+        if not args.peers:
+            write("company_tickers.json", trim_tickers(tickers))
+        for ticker in PEER_TICKERS if args.peers else DEMO_TICKERS:
             facts = client.companyfacts(ciks[ticker])
             write(f"companyfacts_{ticker}.json", trim_companyfacts(facts))
 

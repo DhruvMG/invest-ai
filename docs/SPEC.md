@@ -188,11 +188,11 @@ Each canonical line item maps to an ordered list of us-gaap tags. Use the first 
 | --- | --- |
 | revenue | Revenues, RevenueFromContractWithCustomerExcludingAssessedTax, SalesRevenueNet, RevenueFromContractWithCustomerIncludingAssessedTax |
 | operating\_income | OperatingIncomeLoss |
-| net\_income | NetIncomeLoss |
+| net\_income | NetIncomeLoss, NetIncomeLossAvailableToCommonStockholdersBasic, ProfitLoss (includes minority interests; last resort) |
 | pretax\_income | IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest, IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments |
 | income\_tax | IncomeTaxExpenseBenefit |
 | interest\_expense | InterestExpense, InterestExpenseNonoperating, InterestExpenseDebt |
-| d\_and\_a | DepreciationDepletionAndAmortization, DepreciationAndAmortization, DepreciationAmortizationAndAccretionNet |
+| d\_and\_a | DepreciationDepletionAndAmortization, DepreciationAndAmortization, DepreciationAmortizationAndAccretionNet, Depreciation + AmortizationOfIntangibleAssets (summed; both must come from the same filing and period) |
 | cfo | NetCashProvidedByUsedInOperatingActivities |
 | capex | PaymentsToAcquirePropertyPlantAndEquipment, PaymentsToAcquireProductiveAssets |
 | sbc | ShareBasedCompensation, AllocatedShareBasedCompensationExpense |
@@ -200,7 +200,7 @@ Each canonical line item maps to an ordered list of us-gaap tags. Use the first 
 | st\_investments | ShortTermInvestments, MarketableSecuritiesCurrent, AvailableForSaleSecuritiesDebtSecuritiesCurrent |
 | total\_debt | LongTermDebt (or LongTermDebtNoncurrent + LongTermDebtCurrent), plus ShortTermBorrowings, CommercialPaper |
 | equity | StockholdersEquity |
-| diluted\_shares | WeightedAverageNumberOfDilutedSharesOutstanding; fallback dei:EntityCommonStockSharesOutstanding |
+| diluted\_shares | WeightedAverageNumberOfDilutedSharesOutstanding; fallback dei:EntityCommonStockSharesOutstanding, only if dated within 120 days of the latest period (otherwise left out with a warning, and the valuation uses Yahoo shares outstanding) |
 | eps\_diluted | EarningsPerShareDiluted |
 | dps | CommonStockDividendsPerShareDeclared, CommonStockDividendsPerShareCashPaid |
 

@@ -1,4 +1,4 @@
-"""The 5 demo companies normalise correctly from saved companyfacts (offline).
+"""The 5 demo companies (and 2 peers) normalise correctly from saved companyfacts.
 
 Expected figures are from each company's 10-K, in USD (shares in units). Record
 the fixtures with `python scripts/record_fixtures.py`.
@@ -90,3 +90,29 @@ def test_anthropic_has_no_xbrl_financials_yet() -> None:
     assert n.years_of_history() == 0
     assert n.ttm == {}
     assert n.warnings == ("companyfacts has no us-gaap financial data",)
+
+
+# Peers that exercise the fallbacks (record with `record_fixtures.py --peers`).
+
+
+def test_broadcom_net_income_and_d_and_a_use_fallback_tags() -> None:
+    # Broadcom reports ProfitLoss, not NetIncomeLoss, and D&A as Depreciation plus
+    # AmortizationOfIntangibleAssets. TTM to FY2026 (ended 2026-11-01).
+    n = company("AVGO")
+    net_income = n.ttm[LineItem.NET_INCOME]
+    d_and_a = n.ttm[LineItem.D_AND_A]
+
+    assert net_income.value == 45_466 * M
+    assert {s.xbrl_tag for s in net_income.sources} == {"ProfitLoss"}
+    assert d_and_a.value == 8_617 * M
+    assert {s.xbrl_tag for s in d_and_a.sources} == {"Depreciation+AmortizationOfIntangibleAssets"}
+
+
+def test_coke_consolidated_stale_share_counts_are_left_out() -> None:
+    # Coca-Cola Consolidated stopped tagging diluted shares after 2019 and its
+    # cover-page count is from 2016: neither is used, so the engine uses Yahoo's.
+    n = company("COKE")
+
+    assert LineItem.DILUTED_SHARES not in n.ttm
+    assert any("cover-page shares outstanding are from 2016-03-04" in w for w in n.warnings)
+    assert n.ttm[LineItem.NET_INCOME].value == 583_486_000

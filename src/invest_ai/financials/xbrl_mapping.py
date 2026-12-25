@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from itertools import pairwise
 from typing import Any
@@ -45,7 +45,11 @@ TAGS: Mapping[LineItem, tuple[str, ...]] = {
         "RevenuesNetOfInterestExpense",  # added: JPM tags quarterly revenue this way
     ),
     L.OPERATING_INCOME: ("OperatingIncomeLoss",),
-    L.NET_INCOME: ("NetIncomeLoss",),
+    L.NET_INCOME: (
+        "NetIncomeLoss",
+        "NetIncomeLossAvailableToCommonStockholdersBasic",  # added: MNST
+        "ProfitLoss",  # added: AVGO, MNST (includes minority interests; last resort)
+    ),
     L.PRETAX_INCOME: (
         "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
         "IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments",
@@ -56,6 +60,7 @@ TAGS: Mapping[LineItem, tuple[str, ...]] = {
         "DepreciationDepletionAndAmortization",
         "DepreciationAndAmortization",
         "DepreciationAmortizationAndAccretionNet",
+        "Depreciation+AmortizationOfIntangibleAssets",  # added: INTC, AVGO, KDP (summed)
     ),
     L.CFO: ("NetCashProvidedByUsedInOperatingActivities",),
     L.CAPEX: ("PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsToAcquireProductiveAssets"),
@@ -92,7 +97,20 @@ DEBT_TAGS = frozenset(
     {t for option in LONG_TERM_DEBT_OPTIONS for t in option} | set(SHORT_TERM_DEBT_TAGS)
 )
 
+# Tags reported as parts of one line item: the summed tag exists only when every
+# part is reported for the same period in the same filing.
+SUMMED_TAGS: Mapping[str, tuple[str, ...]] = {
+    "Depreciation+AmortizationOfIntangibleAssets": (
+        "Depreciation",
+        "AmortizationOfIntangibleAssets",
+    ),
+}
+PART_TAGS = frozenset(t for parts in SUMMED_TAGS.values() for t in parts)
+
 DEI_SHARES_TAG = "EntityCommonStockSharesOutstanding"
+# The cover-page fallback must be close to the latest period: the cover date is
+# usually a few weeks after it. Older values are stale (COKE: from 2016).
+DEI_SHARES_MAX_AGE = timedelta(days=120)
 
 PER_SHARE_ITEMS = frozenset({L.EPS_DILUTED, L.DPS})
 ANNUAL_FORMS = frozenset({"10-K", "10-K/A"})
@@ -171,7 +189,7 @@ def _build_store(facts: list[RawFact]) -> _Store:
 def _usable_facts(companyfacts: Mapping[str, Any], warnings: list[str]) -> list[RawFact]:
     """Mapped tags in their expected unit, from 10-K/10-Q filings."""
     unit_by_tag = {tag: expected_unit(item) for item, tags in TAGS.items() for tag in tags}
-    unit_by_tag |= dict.fromkeys(DEBT_TAGS, "USD")
+    unit_by_tag |= dict.fromkeys(DEBT_TAGS | PART_TAGS, "USD")
     skipped: Counter[tuple[str, str]] = Counter()
     usable: list[RawFact] = []
     for f in iter_facts(companyfacts, frozenset({"us-gaap"})):
@@ -185,6 +203,27 @@ def _usable_facts(companyfacts: Mapping[str, Any], warnings: list[str]) -> list[
     for (tag, unit), n in sorted(skipped.items()):
         warnings.append(f"skipped {n} {tag} value(s) in unit {unit!r}; only USD is used")
     return usable
+
+
+def _summed_facts(facts: list[RawFact]) -> list[RawFact]:
+    """Facts for each summed tag, from parts reported for the same period in the
+    same filing."""
+    by_key: dict[tuple[str, date | None, date, str], RawFact] = {}
+    for f in facts:
+        if f.tag in PART_TAGS:
+            by_key[(f.tag, f.start, f.end, f.accession)] = f
+    summed: list[RawFact] = []
+    for name, parts in SUMMED_TAGS.items():
+        first, *rest = parts
+        for (tag, start, end, accession), fact in by_key.items():
+            if tag != first:
+                continue
+            others = [by_key.get((t, start, end, accession)) for t in rest]
+            if any(o is None for o in others):
+                continue
+            total = fact.value + sum(o.value for o in others if o is not None)
+            summed.append(replace(fact, tag=name, value=total))
+    return summed
 
 
 # --- fiscal years -----------------------------------------------------------------
@@ -442,6 +481,13 @@ def _dei_shares(companyfacts: Mapping[str, Any]) -> RawFact | None:
     return max(facts, key=lambda f: (f.end, f.filed), default=None)
 
 
+def _latest_period_end(
+    years: list[FiscalYear], quarterly: Mapping[LineItem, tuple[FactValue, ...]]
+) -> date | None:
+    ends = [q.period_end for qs in quarterly.values() for q in qs] + [fy.end for fy in years]
+    return max(ends, default=None)
+
+
 # --- entry point --------------------------------------------------------------------
 
 
@@ -452,7 +498,8 @@ def normalize(companyfacts: Mapping[str, Any]) -> NormalizedFinancials:
     if "us-gaap" not in companyfacts.get("facts", {}):
         warnings.append("companyfacts has no us-gaap financial data")
 
-    store = _build_store(_usable_facts(companyfacts, warnings))
+    facts = _usable_facts(companyfacts, warnings)
+    store = _build_store(facts + _summed_facts(facts))
     years = _fiscal_years(store)
     if not years and "us-gaap" in companyfacts.get("facts", {}):
         warnings.append("no annual (10-K) periods found")
@@ -461,9 +508,16 @@ def normalize(companyfacts: Mapping[str, Any]) -> NormalizedFinancials:
     ttm = _ttm_values(store, years, annual, quarterly, warnings)
 
     if L.DILUTED_SHARES not in ttm and (dei := _dei_shares(companyfacts)) is not None:
-        fallback = _fact_value(L.DILUTED_SHARES, dei, dei.end.year, "latest")
-        ttm[L.DILUTED_SHARES] = TtmValue(dei.value, dei.end, (fallback,))
-        warnings.append(f"diluted shares: using dei:{DEI_SHARES_TAG} from the cover page")
+        latest_end = _latest_period_end(years, quarterly)
+        if latest_end is not None and dei.end < latest_end - DEI_SHARES_MAX_AGE:
+            warnings.append(
+                f"diluted shares: cover-page shares outstanding are from {dei.end}, "
+                f"too old for the latest period ({latest_end}); left out"
+            )
+        else:
+            fallback = _fact_value(L.DILUTED_SHARES, dei, dei.end.year, "latest")
+            ttm[L.DILUTED_SHARES] = TtmValue(dei.value, dei.end, (fallback,))
+            warnings.append(f"diluted shares: using dei:{DEI_SHARES_TAG} from the cover page")
 
     if years and L.CASH in ttm and L.ST_INVESTMENTS not in ttm:
         warnings.append("short-term investments not found; treated as 0 in net debt")

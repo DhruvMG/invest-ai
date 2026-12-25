@@ -262,6 +262,88 @@ def test_diluted_shares_fall_back_to_cover_page() -> None:
     assert any("dei:EntityCommonStockSharesOutstanding" in w for w in n.warnings)
 
 
+def test_stale_cover_page_shares_are_not_used() -> None:
+    # COKE: share facts stopped in 2019; its cover-page value is from 2016.
+    n = normalize(
+        payload(
+            row("Revenues", 100, FY24),
+            row(
+                "EntityCommonStockSharesOutstanding",
+                7_141_447,
+                "2016-03-04",
+                unit="shares",
+                taxonomy="dei",
+            ),
+        )
+    )
+
+    assert n.ttm_value(L.DILUTED_SHARES) is None
+    assert any("cover-page shares outstanding are from 2016-03-04" in w for w in n.warnings)
+
+
+# --- fallbacks added for peers ---------------------------------------------------------
+
+
+def test_net_income_falls_back_to_profit_loss() -> None:
+    # AVGO and MNST report ProfitLoss; available-to-common comes before it.
+    n = normalize(
+        payload(
+            row("NetIncomeLoss", 80, ("2022-01-01", "2022-12-31"), filed="2023-02-01"),
+            row("ProfitLoss", 91, ("2023-01-01", "2023-12-31"), filed="2024-02-01"),
+            row("ProfitLoss", 101, FY24),
+            row("NetIncomeLossAvailableToCommonStockholdersBasic", 100, FY24),
+        )
+    )
+
+    assert n.annual_series(L.NET_INCOME) == {2022: 80, 2023: 91, 2024: 100}
+    assert (
+        n.annual[L.NET_INCOME][2024].xbrl_tag == "NetIncomeLossAvailableToCommonStockholdersBasic"
+    )
+
+
+def test_d_and_a_sums_depreciation_and_amortisation_without_a_combined_tag() -> None:
+    # INTC, AVGO, KDP: depreciation and intangible amortisation are separate tags.
+    n = normalize(
+        payload(
+            row("Depreciation", 60, FY24),
+            row("AmortizationOfIntangibleAssets", 40, FY24),
+            q("Depreciation", 16, Q1_25, filed="2025-05-01"),
+            q("AmortizationOfIntangibleAssets", 9, Q1_25, filed="2025-05-01"),
+        )
+    )
+
+    assert n.annual_value(L.D_AND_A, 2024) == 100
+    assert n.annual[L.D_AND_A][2024].xbrl_tag == "Depreciation+AmortizationOfIntangibleAssets"
+    assert [f.value for f in n.quarterly[L.D_AND_A]] == [25]
+
+
+def test_d_and_a_sum_needs_both_parts_and_a_combined_tag_wins() -> None:
+    only_depreciation = normalize(
+        payload(row("Revenues", 500, FY24), row("Depreciation", 60, FY24))
+    )
+    both = normalize(
+        payload(
+            row("DepreciationDepletionAndAmortization", 110, FY24),
+            row("Depreciation", 60, FY24),
+            row("AmortizationOfIntangibleAssets", 40, FY24),
+        )
+    )
+
+    assert only_depreciation.annual_value(L.D_AND_A, 2024) is None  # AMD, MRVL: no D&A
+    assert both.annual_value(L.D_AND_A, 2024) == 110
+
+
+def test_d_and_a_parts_must_come_from_the_same_filing_period() -> None:
+    n = normalize(
+        payload(
+            row("Depreciation", 60, FY24),
+            row("AmortizationOfIntangibleAssets", 40, ("2023-01-01", "2023-12-31")),
+        )
+    )
+
+    assert n.annual_series(L.D_AND_A) == {}
+
+
 # --- balance sheet and derived items -------------------------------------------------
 
 
