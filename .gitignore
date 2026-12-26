@@ -6,6 +6,7 @@
 .env.*
 !.env.example
 .streamlit/secrets.toml
+.streamlit/secrets.toml.example
 
 # Downloaded filings and local storage
 data/

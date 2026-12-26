@@ -12,6 +12,7 @@ from invest_ai.db.models import ResearchOutput
 from invest_ai.ingestion.service import IngestDeps, ingest
 from invest_ai.presentation.markdown import render
 from invest_ai.presentation.pipeline import refresh_company
+from invest_ai.presentation.services import search
 from invest_ai.presentation.view import load_view, researched_companies, revalue
 from invest_ai.research.service import research
 from invest_ai.valuation.engine import Overrides
@@ -88,3 +89,13 @@ def test_pipeline_ingests_and_values_without_research(
     assert result.ticker == "AAPL" and result.run_id > 0 and result.research is None
     view = load_view(session, deps.storage, "AAPL", TODAY)
     assert view.research == {} and not view.explainer_current
+
+
+def test_search_offers_open_only_for_researched_companies(ingested: IngestDeps) -> None:
+    # Stored financials and a price (as a peer would have) are not enough:
+    # without research the company still needs the access code to load.
+    assert search(ingested, "AAPL")[0].loaded is False
+
+    research("AAPL", research_deps(ingested, FakeBackend()))
+
+    assert search(ingested, "AAPL")[0].loaded is True

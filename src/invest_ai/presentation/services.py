@@ -12,7 +12,6 @@ from datetime import date, datetime
 
 from sqlalchemy import select
 
-from invest_ai.db import repositories as repo
 from invest_ai.db.models import IngestionJob
 from invest_ai.ingestion.service import IngestDeps, default_deps
 from invest_ai.ingestion.valuation_inputs import NotIngestedError
@@ -26,7 +25,7 @@ class Match:
     ticker: str
     name: str
     cik: int
-    loaded: bool  # financials and a price are already stored
+    loaded: bool  # researched already: opens without the access code
 
 
 @dataclass(frozen=True)
@@ -60,12 +59,9 @@ def search(deps: IngestDeps, query: str) -> list[Match]:
     result = deps.tickers.resolve(query)
     entries = [result.exact] if result.exact else [c.entry for c in result.candidates]
     with deps.session_factory() as session:
-        loaded = {
-            e.ticker
-            for e in entries
-            if (c := repo.get_company(session, e.ticker)) is not None
-            and repo.latest_market_snapshot(session, c.id) is not None
-        }
+        # Browsable means researched, as in the sidebar list. A peer has stored
+        # financials and a price but no research, so it still needs the code.
+        loaded = {ticker for ticker, _ in researched_companies(session)}
     return [Match(e.ticker, e.title, e.cik, e.ticker in loaded) for e in entries]
 
 
