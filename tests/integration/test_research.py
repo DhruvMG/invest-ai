@@ -2,6 +2,7 @@
 daily cap and batch mode. SEC, S3 and Yahoo are mocked; no API calls."""
 
 from collections.abc import Callable, Mapping
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -13,8 +14,9 @@ from invest_ai.config import Settings
 from invest_ai.db.models import Company, LlmCall, Peer, ResearchOutput
 from invest_ai.ingestion.service import IngestDeps, ingest
 from invest_ai.ingestion.valuation_inputs import NotIngestedError
-from invest_ai.research.llm import LlmError, LlmRequest, LlmResponse, Usage
+from invest_ai.research.llm import LlmError, LlmRequest, LlmResponse, Tool, Usage
 from invest_ai.research.peers import PeerSources
+from invest_ai.research.runner import CallRunner, PendingCalls
 from invest_ai.research.service import ResearchDeps, research, validate_peer
 from invest_ai.research.tasks import ResearchContext
 from tests.integration.mocks import ARCHIVE, submissions
@@ -374,3 +376,57 @@ def test_spend_is_totalled_per_company(ingested: IngestDeps, session: Session) -
     assert rows[0].calls == report.stats.calls and rows[0].batch_calls == 0
     assert rows[0].cost_usd == pytest.approx(report.stats.cost_usd)
     assert spend_by_company(session, "ko") == []
+
+
+class TransactionProbe(FakeBackend):
+    """Records whether the session held a transaction open while waiting on the API.
+
+    Neon ends a connection idle in a transaction for 5 minutes, and a batch can
+    take longer than that, so no transaction may be open during a call.
+    """
+
+    def __init__(self, session: Session) -> None:
+        super().__init__(lambda request: {})
+        self.session = session
+        self.open_during_call: list[bool] = []
+
+    def complete(self, request: LlmRequest) -> LlmResponse:
+        self.open_during_call.append(self.session.in_transaction())
+        return super().complete(request)
+
+    def complete_batch(
+        self, requests: Mapping[str, LlmRequest]
+    ) -> dict[str, LlmResponse | LlmError]:
+        self.open_during_call.append(self.session.in_transaction())
+        return super().complete_batch(requests)
+
+
+def probe_request(prompt: str) -> LlmRequest:
+    tool = Tool("record", "Record the answer.", {"type": "object", "properties": {}})
+    return LlmRequest("profile", "claude-haiku-5-5", "System rules.", prompt, tool, 1000)
+
+
+@pytest.mark.parametrize("collect", [False, True])
+def test_no_transaction_is_open_while_waiting_on_the_api(
+    session_factory: Callable[[], Session], collect: bool
+) -> None:
+    with session_factory() as runner_session:
+        backend = TransactionProbe(runner_session)
+        runner = CallRunner(
+            session=runner_session,
+            backend=backend,
+            prices=Settings(_env_file=None).llm_prices,
+            cap_usd=1.0,
+            clock=lambda: datetime(2026, 12, 26, tzinfo=UTC),
+            collect=collect,
+        )
+        requests = [probe_request("first"), probe_request("second")]
+        if collect:
+            with pytest.raises(PendingCalls):
+                runner.run_many(requests)
+            assert runner.submit_pending() == []
+        else:
+            runner.run_many(requests)
+
+    assert backend.open_during_call  # the API was called
+    assert not any(backend.open_during_call)

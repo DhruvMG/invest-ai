@@ -74,6 +74,7 @@ class CallRunner:
             raise PendingCalls(list(missing.values()))
         for key, request in missing.items():
             check_budget(self.session, [request], self.prices, self.cap_usd, self.clock())
+            self._end_transaction()
             response = self.backend.complete(request)
             self._record(request, response)
             answers[key] = response.data
@@ -87,6 +88,7 @@ class CallRunner:
         check_budget(
             self.session, requests.values(), self.prices, self.cap_usd, self.clock(), batch=True
         )
+        self._end_transaction()
         results = self.backend.complete_batch(requests)
         errors = []
         for key, request in requests.items():
@@ -97,6 +99,15 @@ class CallRunner:
                 self._record(request, outcome)
         self.pending.clear()
         return errors
+
+    def _end_transaction(self) -> None:
+        """Close the transaction before waiting on the API.
+
+        A batch can take longer than Neon's 5-minute idle-in-transaction timeout,
+        which would end the connection. With the transaction closed the connection
+        goes back to the pool, and the next query gets a checked one (pre-ping).
+        """
+        self.session.commit()
 
     def _stored(self, request_hash: str) -> dict[str, Any] | None:
         response = self.session.scalar(
