@@ -10,12 +10,13 @@ today's spend (UTC) plus a worst-case estimate for the call.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime, time
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from invest_ai.db.models import LlmCall
+from invest_ai.db.models import Company, LlmCall
 from invest_ai.research.llm import MAX_INPUT_TOKENS, LlmRequest, Usage
 
 CACHE_READ_FACTOR = 0.1
@@ -80,6 +81,40 @@ def spent_today(session: Session, now: datetime) -> float:
         )
     )
     return float(total or 0.0)
+
+
+@dataclass(frozen=True)
+class CompanySpend:
+    ticker: str
+    calls: int
+    batch_calls: int
+    input_tokens: int
+    output_tokens: int
+    cost_usd: float
+
+
+def spend_by_company(session: Session, ticker: str | None = None) -> list[CompanySpend]:
+    """All logged LLM calls, totalled per company (peer ranking counts towards the
+    company being researched), most expensive first."""
+    query = (
+        select(
+            Company.ticker,
+            func.count(LlmCall.id),
+            func.count(LlmCall.id).filter(LlmCall.batch.is_(True)),
+            func.coalesce(func.sum(LlmCall.input_tokens), 0),
+            func.coalesce(func.sum(LlmCall.output_tokens), 0),
+            func.coalesce(func.sum(LlmCall.cost_usd), 0.0),
+        )
+        .join(Company, Company.id == LlmCall.company_id)
+        .group_by(Company.ticker)
+        .order_by(func.sum(LlmCall.cost_usd).desc())
+    )
+    if ticker:
+        query = query.where(Company.ticker == ticker.strip().upper())
+    return [
+        CompanySpend(t, int(c), int(b), int(i), int(o), float(cost))
+        for t, c, b, i, o, cost in session.execute(query)
+    ]
 
 
 def check_budget(

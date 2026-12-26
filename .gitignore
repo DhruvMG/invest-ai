@@ -3,6 +3,9 @@
 
 # Secrets: never commit API keys
 .env
+.env.*
+!.env.example
+.streamlit/secrets.toml
 
 # Downloaded filings and local storage
 data/

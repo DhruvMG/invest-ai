@@ -362,3 +362,15 @@ def test_a_failing_candidate_source_is_noted_not_fatal(
         "full-text search unavailable: SEC request failed: 500 Internal Server Error"
     ]
     assert [p["ticker"] for p in peers["peers"] if p["validated"]] == ["KO", "NVDA"]
+
+
+def test_spend_is_totalled_per_company(ingested: IngestDeps, session: Session) -> None:
+    from invest_ai.research.spend import spend_by_company
+
+    report = research("AAPL", research_deps(ingested, FakeBackend()))
+
+    rows = spend_by_company(session)
+    assert [r.ticker for r in rows] == ["AAPL"]  # peer ranking counts towards AAPL
+    assert rows[0].calls == report.stats.calls and rows[0].batch_calls == 0
+    assert rows[0].cost_usd == pytest.approx(report.stats.cost_usd)
+    assert spend_by_company(session, "ko") == []

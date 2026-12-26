@@ -7,6 +7,7 @@ or database (as in CI); code that needs a value checks for it and fails with a
 clear message.
 """
 
+import os
 from functools import lru_cache
 from pathlib import Path
 
@@ -82,7 +83,22 @@ class Settings(BaseSettings):
         return self.sec_user_agent
 
 
+ENV_FILE_VARIABLE = "INVEST_AI_ENV_FILE"
+
+
+def env_file() -> Path:
+    """`.env`, or the file named by INVEST_AI_ENV_FILE (e.g. `.env.production`).
+    A named file must exist: falling back to `.env` would silently target dev."""
+    named = os.environ.get(ENV_FILE_VARIABLE)
+    if not named:
+        return Path(".env")
+    path = Path(named)
+    if not path.is_file():
+        raise MissingSettingError(f"{ENV_FILE_VARIABLE} names {named!r}, which does not exist")
+    return path
+
+
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
     """Return the process-wide settings, loaded once."""
-    return Settings()
+    return Settings(_env_file=env_file())

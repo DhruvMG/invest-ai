@@ -1,5 +1,7 @@
 """Skeleton smoke test: the package imports and settings load with no secrets."""
 
+from pathlib import Path
+
 import pytest
 
 import invest_ai
@@ -42,3 +44,34 @@ def test_require_database_url_raises_when_missing(monkeypatch: pytest.MonkeyPatc
 
     with pytest.raises(MissingSettingError, match="DATABASE_URL"):
         settings.require_database_url()
+
+
+def test_env_file_defaults_to_dotenv(monkeypatch: pytest.MonkeyPatch) -> None:
+    from invest_ai.config import env_file
+
+    monkeypatch.delenv("INVEST_AI_ENV_FILE", raising=False)
+
+    assert str(env_file()) == ".env"
+
+
+def test_named_env_file_is_used(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from invest_ai.config import env_file
+
+    prod = tmp_path / ".env.production"
+    prod.write_text("S3_PREFIX=prod/\n", encoding="utf-8")
+    monkeypatch.setenv("INVEST_AI_ENV_FILE", str(prod))
+    monkeypatch.delenv("S3_PREFIX", raising=False)
+
+    assert env_file() == prod
+    assert Settings(_env_file=env_file()).s3_prefix == "prod/"
+
+
+def test_missing_named_env_file_never_falls_back_to_dotenv(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from invest_ai.config import env_file
+
+    monkeypatch.setenv("INVEST_AI_ENV_FILE", str(tmp_path / "nope.env"))
+
+    with pytest.raises(MissingSettingError, match="does not exist"):
+        env_file()

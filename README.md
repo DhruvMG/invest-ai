@@ -80,6 +80,24 @@ ruff check . ; ruff format --check . ; mypy src ; mypy --strict src/invest_ai/va
 - Integration tests refuse to run if `TEST_DATABASE_URL` is missing or equal to `DATABASE_URL`, and each test is rolled back.
 - GitHub Actions runs everything against a Postgres service container, with no API keys.
 
+## Deploying
+
+The demo runs on Streamlit Community Cloud, with the Neon `production` branch and the `prod/` prefix of the S3 bucket.
+
+1. **Production settings file.** Copy `.env.example` to `.env.production` (gitignored) and fill in the production values: the Neon `production` direct connection string, `S3_PREFIX=prod/`, and the production IAM user's keys. Point commands at it for the current PowerShell session:
+
+   ```powershell
+   $env:INVEST_AI_ENV_FILE = ".env.production"
+   ```
+
+   Every command that reads or writes data prints its target first (database host, bucket and prefix), so check that line. A named file that doesn't exist is an error; it never falls back to `.env`.
+2. **Migrations:** `invest-ai db upgrade`. Migrations never run when the app starts.
+3. **Pre-load the demo companies:** `invest-ai ingest TICKER`, then `invest-ai research TICKER --batch` (half price) for AAPL, KO, JPM, NVDA and ANT. `invest-ai spend` shows what each cost.
+4. **Back to dev:** `Remove-Item Env:INVEST_AI_ENV_FILE`.
+5. **Streamlit Community Cloud:** create an app from this repository, branch `master`, main file `app/streamlit_app.py`, Python 3.12 or later. `requirements.txt` installs the package from `pyproject.toml`.
+6. **Secrets:** paste `.streamlit/secrets.toml.example` into the app's Secrets settings, with the production values filled in. The app copies them into the environment at start-up. Also set a spend limit in the Anthropic Console.
+7. **Smoke test:** open each demo company without a code, then load one new ticker with the access code.
+
 ## Design decisions
 
 - **Ranges, not targets.** Each method gives low / base / high values and they are shown side by side, never averaged. When the methods disagree by more than 2x, the app says so.

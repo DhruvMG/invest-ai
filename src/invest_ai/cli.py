@@ -20,6 +20,20 @@ app.add_typer(db_app, name="db")
 console = Console()
 
 
+def _show_target() -> None:
+    """Print where data will be read and written: database host and S3 prefix only."""
+    from sqlalchemy.engine import make_url
+
+    from invest_ai.config import env_file, get_settings
+
+    settings = get_settings()
+    host = make_url(settings.database_url).host if settings.database_url else "not set"
+    console.print(
+        f"[dim]Target: database {host} · S3 {settings.s3_bucket or 'not set'}/"
+        f"{settings.s3_prefix} · settings from {env_file()}[/dim]"
+    )
+
+
 @app.command()
 def resolve(query: str) -> None:
     """Show the matching company for a ticker, or the top 5 name matches."""
@@ -44,6 +58,7 @@ def ingest(
     refresh: bool = typer.Option(False, "--refresh", help="Re-fetch everything, ignoring TTLs."),
 ) -> None:
     """Fetch and store filings, financials and market data for one ticker."""
+    _show_target()
     from invest_ai.ingestion.service import IngestError, default_deps
     from invest_ai.ingestion.service import ingest as run_ingest
 
@@ -88,6 +103,7 @@ def value(
     ),
 ) -> None:
     """Value a stored company with every applicable method and save the run."""
+    _show_target()
     from datetime import date
 
     from invest_ai.ingestion.service import default_deps
@@ -131,6 +147,7 @@ def research(
     show: bool = typer.Option(False, "--show", help="Print the research outputs."),
 ) -> None:
     """Run the LLM research tasks; prints citation-check rates and token cost."""
+    _show_target()
     from datetime import UTC, datetime
 
     from invest_ai.ingestion.service import default_deps
@@ -199,6 +216,7 @@ def report(
     ),
 ) -> None:
     """Write a Markdown report: valuation, research and every citation."""
+    _show_target()
     from datetime import date
 
     from invest_ai.ingestion.service import IngestError, default_deps
@@ -317,9 +335,42 @@ def _print_valuation(run: Any, run_id: int) -> None:
     console.print(f"[dim]{DISCLAIMER}[/dim]")
 
 
+@app.command()
+def spend(ticker: str | None = typer.Argument(None, help="One company; all if omitted.")) -> None:
+    """LLM calls, tokens and cost per company, from the logged calls."""
+    from datetime import UTC, datetime
+
+    from invest_ai.ingestion.service import default_deps
+    from invest_ai.research.spend import spend_by_company, spent_today
+
+    _show_target()
+    deps = default_deps()
+    try:
+        with deps.session_factory() as session:
+            rows = spend_by_company(session, ticker)
+            today = spent_today(session, datetime.now(UTC))
+    finally:
+        deps.sec.close()
+    table = Table(title="LLM spend by company")
+    for column in ("Company", "Calls", "Batch calls", "Input tokens", "Output tokens", "Cost"):
+        table.add_column(column, justify="right" if column != "Company" else "left")
+    for r in rows:
+        table.add_row(
+            r.ticker,
+            str(r.calls),
+            str(r.batch_calls),
+            f"{r.input_tokens:,}",
+            f"{r.output_tokens:,}",
+            f"${r.cost_usd:.4f}",
+        )
+    console.print(table)
+    console.print(f"Spent today (UTC): ${today:.4f}")
+
+
 @db_app.command("upgrade")
 def db_upgrade() -> None:
     """Run Alembic migrations against DATABASE_URL."""
+    _show_target()
     from alembic.config import Config
 
     from alembic import command

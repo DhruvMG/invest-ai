@@ -8,6 +8,12 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.14 is the development version; 3.12 is the oldest supported and the
+        # safe choice on Streamlit Community Cloud.
+        python-version: ["3.12", "3.14"]
 
     services:
       postgres:
@@ -34,7 +40,7 @@ jobs:
 
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.14"
+          python-version: ${{ matrix.python-version }}
           cache: pip
 
       - name: Install
@@ -57,3 +63,6 @@ jobs:
 
       - name: Pytest
         run: pytest
+
+      - name: Valuation coverage (at least 90%)
+        run: pytest tests/unit/valuation -q --cov=invest_ai.valuation --cov-fail-under=90
