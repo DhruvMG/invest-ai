@@ -552,15 +552,15 @@ Recompute V2–V8 independently in a spreadsheet before handing this to Claude C
 
 **Acceptance criteria for the POC**
 
-- [ ] `invest-ai report` works end to end for AAPL, KO, JPM, NVDA and ANT (Anthropic), with the right methods chosen for each.
-- [ ] A second run of the same ticker within TTL makes no SEC or LLM calls.
-- [ ] All golden tests pass; total test coverage of `valuation/` ≥ 90%.
-- [ ] At least 90% of LLM claims pass the citation check across the 5 companies.
-- [ ] `ruff`, `mypy --strict` on `valuation/`, and `pytest` pass in GitHub Actions.
-- [ ] README covers setup, architecture, design decisions and limitations.
-- [ ] The deployed app shows the 5 demo companies without an access code and without new LLM calls.
-- [ ] Ingesting a new ticker or running research on the deployed app requires the access code, and the daily LLM cap is enforced.
-- [ ] Live LLM cost for one new company stays under $0.10, measured from the stored token counts.
+- [x] `invest-ai report` works end to end for AAPL, KO, JPM, NVDA and ANT (Anthropic), with the right methods chosen for each.
+- [x] A second run of the same ticker within TTL makes no SEC or LLM calls.
+- [x] All golden tests pass; total test coverage of `valuation/` ≥ 90%.
+- [x] At least 90% of LLM claims pass the citation check across the 5 companies.
+- [x] `ruff`, `mypy --strict` on `valuation/`, and `pytest` pass in GitHub Actions.
+- [x] README covers setup, architecture, design decisions and limitations.
+- [x] The deployed app shows the 5 demo companies without an access code and without new LLM calls.
+- [x] Ingesting a new ticker or running research on the deployed app requires the access code, and the daily LLM cap is enforced.
+- [x] Live LLM cost for one new company stays under $0.10, measured from the stored token counts.
 
 ## Build order for Claude Code
 
