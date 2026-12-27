@@ -32,6 +32,7 @@ from invest_ai.ingestion.filings import (
     archive_url,
     filings_complete,
     find_ex99_1,
+    foreign_annual_form,
     headers_url,
     merge_older_filings,
     older_filings_pages,
@@ -270,6 +271,12 @@ class _Run:
                     break
             action = "fetched"
         profile, self.filings = parse_submissions(payload)
+        foreign = foreign_annual_form(self.filings)
+        if foreign is not None:
+            raise IngestError(
+                f"{profile.name} ({ticker}) files {foreign} annual reports as a foreign "
+                "company. Only US companies that file 10-K reports are supported."
+            )
         if action == "fetched":
             self.company = repo.upsert_company(
                 self.session,

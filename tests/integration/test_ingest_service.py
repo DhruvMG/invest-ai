@@ -10,7 +10,7 @@ import respx
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from invest_ai.db.models import Document, FinancialFact, IngestionJob, MarketSnapshot
+from invest_ai.db.models import Company, Document, FinancialFact, IngestionJob, MarketSnapshot
 from invest_ai.ingestion.service import IngestDeps, IngestError, ingest, latest_rate_on
 from invest_ai.ingestion.valuation_inputs import value
 from invest_ai.sources.market import FallbackMarketData, MarketDataError
@@ -134,6 +134,22 @@ def test_unknown_ticker_fails_the_job(deps: IngestDeps, session: Session) -> Non
 
     job = session.scalars(select(IngestionJob).where(IngestionJob.ticker == "NOPE123")).one()
     assert job.status == "failed" and "not a known ticker" in (job.error or "")
+
+
+def test_a_foreign_company_stops_at_the_filing_list(
+    deps: IngestDeps, sec_mock: respx.MockRouter, session: Session
+) -> None:
+    payload = submissions()
+    payload["filings"]["recent"]["form"] = ["20-F", "6-K"]
+    sec_mock["submissions"].respond(json=payload)
+
+    with pytest.raises(IngestError, match="files 20-F annual reports as a foreign company"):
+        ingest("AAPL", deps)
+
+    assert sec_mock["companyfacts"].call_count == 0
+    assert session.scalar(select(func.count()).select_from(Company)) == 0
+    job = session.scalars(select(IngestionJob).where(IngestionJob.ticker == "AAPL")).one()
+    assert job.status == "failed" and "Only US companies" in (job.error or "")
 
 
 def test_storage_failure_fails_the_job_cleanly(deps: IngestDeps, session: Session) -> None:

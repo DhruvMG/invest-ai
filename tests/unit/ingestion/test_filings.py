@@ -7,6 +7,7 @@ from invest_ai.ingestion.filings import (
     archive_url,
     filings_complete,
     find_ex99_1,
+    foreign_annual_form,
     headers_url,
     merge_older_filings,
     older_filings_pages,
@@ -93,6 +94,35 @@ def test_recently_listed_company_gets_s1_and_prospectus() -> None:
     )
 
     assert [f.accession for f in select_primary(filings)] == ["s1", "p1"]
+
+
+def annual_form_of(*forms: tuple[str, str]) -> str | None:
+    """forms: (form, filing date)."""
+    _, filings = parse_submissions(
+        submissions(*((f"a{i}", form, day, "") for i, (form, day) in enumerate(forms)))
+    )
+    return foreign_annual_form(filings)
+
+
+def test_a_20f_filer_is_a_foreign_company() -> None:
+    assert annual_form_of(("6-K", "2026-11-20"), ("20-F", "2026-07-30")) == "20-F"
+
+
+def test_a_40f_filer_is_a_foreign_company() -> None:
+    assert annual_form_of(("40-F/A", "2026-04-02"), ("6-K", "2026-11-20")) == "40-F"
+
+
+def test_a_10k_filer_is_not_foreign() -> None:
+    assert annual_form_of(("10-K", "2026-10-30"), ("10-Q", "2026-08-01")) is None
+
+
+def test_a_recently_listed_company_without_annual_reports_is_not_foreign() -> None:
+    assert annual_form_of(("S-1", "2026-10-26"), ("424B4", "2026-11-19")) is None
+
+
+def test_the_latest_annual_report_decides_when_a_company_switched() -> None:
+    assert annual_form_of(("20-F", "2024-07-30"), ("10-K", "2026-02-28")) is None
+    assert annual_form_of(("10-K", "2024-02-28"), ("20-F", "2026-07-30")) == "20-F"
 
 
 def test_urls() -> None:

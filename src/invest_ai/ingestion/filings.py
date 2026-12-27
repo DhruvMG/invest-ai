@@ -21,6 +21,9 @@ EARNINGS_LOOKBACK = timedelta(days=365)
 TEN_K_COUNT = 2
 TEN_Q_COUNT = 4
 PRIMARY_FORMS = frozenset({"10-K", "10-Q", "S-1", "424B4"})
+# Annual reports: 10-K for US companies; 20-F and 40-F (Canada) for foreign issuers.
+ANNUAL_REPORT_FORMS = frozenset({"10-K", "20-F", "40-F"})
+FOREIGN_ANNUAL_FORMS = frozenset({"20-F", "40-F"})
 OLDER_PAGES_MAX = 15
 OLDER_PAGES_YEARS = 2
 
@@ -93,6 +96,17 @@ def parse_submissions(payload: Mapping[str, Any]) -> tuple[CompanyProfile, list[
             )
         )
     return profile, filings
+
+
+def foreign_annual_form(filings: Sequence[Filing]) -> str | None:
+    """ "20-F" or "40-F" if the latest annual report is a foreign issuer's, else
+    None. Foreign issuers are out of scope (SPEC.md); a company with no annual
+    report yet (recently listed) is not ruled out here."""
+    annual = [f for f in filings if f.form.removesuffix("/A") in ANNUAL_REPORT_FORMS]
+    if not annual:
+        return None
+    form = max(annual, key=lambda f: f.filed).form.removesuffix("/A")
+    return form if form in FOREIGN_ANNUAL_FORMS else None
 
 
 def _count_form(recent: Mapping[str, Any], form: str) -> int:
