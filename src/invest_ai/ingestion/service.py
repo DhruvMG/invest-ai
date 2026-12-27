@@ -411,6 +411,12 @@ class _Run:
         self.begin("price history")
         payload = self.fresh_raw(SOURCE_MARKET, DataKind.PRICE_HISTORY)
         if payload is not None:
+            # Work the beta out again (no network): a new price row needs it, and an
+            # earlier run may have stored this history without ever saving a price.
+            stored_stock = _closes_from_json(payload["closes"])
+            stored_market = _closes_from_json(payload["market_closes"])
+            self.beta = beta_from_closes(stored_stock, stored_market, self.now.date())
+            self.history_source = str(payload.get("source", "yahoo"))
             self.report("price history", "cached", "monthly closes and beta are fresh")
             return
         ticker = self.company_row.ticker
@@ -456,8 +462,7 @@ class _Run:
             and is_fresh(DataKind.PRICE_HISTORY, row.fetched_at, self.now)
         ):
             payload = json.loads(self.deps.storage.get(row.storage_uri))
-            closes = [MonthlyClose(date.fromisoformat(m), c) for m, c in payload["closes"]]
-            return closes, str(payload["source"])
+            return _closes_from_json(payload["closes"]), str(payload["source"])
         history: PriceHistory = self.deps.market.history(MARKET_PROXY, PRICE_HISTORY_YEARS)
         fetched_at = self.now
         stored = self.deps.storage.put(
@@ -537,6 +542,10 @@ def _all_facts(normalized: NormalizedFinancials) -> list[Any]:
 
 def _closes_json(closes: list[MonthlyClose]) -> list[list[Any]]:
     return [[c.month.isoformat(), c.close] for c in closes]
+
+
+def _closes_from_json(rows: list[list[Any]]) -> list[MonthlyClose]:
+    return [MonthlyClose(date.fromisoformat(month), float(close)) for month, close in rows]
 
 
 def latest_rate_on(session: Session, day: date) -> tuple[date, float] | None:

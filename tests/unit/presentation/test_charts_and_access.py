@@ -63,3 +63,18 @@ def test_access_code() -> None:
     assert not access_code_ok("", code)
     assert not access_code_ok("anything", None)
     assert not access_code_ok("", SecretStr(""))
+
+
+def test_charts_make_room_for_their_axis_labels() -> None:
+    # A fixed narrow margin clipped method names such as "DCF" in the app.
+    fig = charts.football_field(make_view().run.to_json())
+    heatmap = charts.sensitivity_heatmap(
+        {"wacc": [0.07, 0.08], "g_terminal": [0.02, 0.03], "values": [[50.0, 55.0], [45.0, 48.0]]},
+        0.08,
+        0.02,
+    )
+
+    for figure in (fig, heatmap):
+        assert figure is not None
+        assert figure.layout.yaxis.automargin is True
+        assert figure.layout.xaxis.automargin is True

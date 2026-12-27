@@ -56,6 +56,9 @@ def _layout(fig: go.Figure, t: Theme, height: int) -> None:
         showlegend=False,
         hoverlabel={"font": {"family": FONT}},
     )
+    # Grow the margins to fit tick labels, so names like "DCF" are never clipped.
+    fig.update_xaxes(automargin=True)
+    fig.update_yaxes(automargin=True)
 
 
 def football_field(run: Mapping[str, Any], dark: bool = False) -> go.Figure | None:

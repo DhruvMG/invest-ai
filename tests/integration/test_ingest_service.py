@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from invest_ai.db.models import Document, FinancialFact, IngestionJob, MarketSnapshot
 from invest_ai.ingestion.service import IngestDeps, IngestError, ingest, latest_rate_on
 from invest_ai.ingestion.valuation_inputs import value
-from invest_ai.sources.market import FallbackMarketData
+from invest_ai.sources.market import FallbackMarketData, MarketDataError
 from tests.integration.mocks import FakeMarket, submissions
 
 
@@ -213,3 +213,29 @@ def test_peers_get_a_price_but_no_history(deps: IngestDeps, sec_mock: respx.Mock
     assert actions(result)["price"] == "fetched"
     assert actions(result)["price history"] == "skipped"
     assert market.history_tickers == []
+
+
+def test_beta_is_worked_out_from_stored_history_when_the_price_is_new(
+    deps: IngestDeps, sec_mock: respx.MockRouter, session: Session
+) -> None:
+    # Yahoo returned the history but refused the price, so no snapshot held the beta.
+    market = deps.market
+    assert isinstance(market, FakeMarket)
+    real_quote = market.quote
+
+    def refuse(ticker: str) -> Any:
+        raise MarketDataError("Too Many Requests")
+
+    market.quote = refuse  # type: ignore[method-assign]
+    ingest("AAPL", deps)
+    assert session.scalars(select(MarketSnapshot)).all() == []
+
+    # The next day the history is still fresh (7 days), and the price comes through.
+    market.quote = real_quote  # type: ignore[method-assign]
+    deps.clock.now += timedelta(days=1)  # type: ignore[attr-defined]
+    result = ingest("AAPL", deps)
+
+    assert actions(result)["price history"] == "cached"
+    snap = session.scalars(select(MarketSnapshot)).one()
+    assert snap.beta_raw is not None and abs(snap.beta_raw - 1.5) < 0.01
+    assert snap.beta_note is not None and snap.beta_note.endswith("prices from Yahoo")
