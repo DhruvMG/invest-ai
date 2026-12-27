@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import date
 
-from invest_ai.sources.yahoo import MonthlyClose
+from invest_ai.sources.market import MonthlyClose
 from invest_ai.valuation.assumptions import ValuationDefaults
 from invest_ai.valuation.wacc import BetaEstimate, estimate_beta, simple_returns
 

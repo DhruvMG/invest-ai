@@ -9,7 +9,7 @@ A proof-of-concept Python tool that takes a US stock name or ticker and returns 
 **User flow**
 
 1. The user enters a company name or ticker. The tool shows the top matches (ticker, name, exchange) and the user confirms one.
-2. The tool checks the database. Any data older than its freshness rule is re-fetched from SEC EDGAR, yfinance and FRED. Raw filings go to the S3 bucket.
+2. The tool checks the database. Any data older than its freshness rule is re-fetched from SEC EDGAR, yfinance (Tiingo when Yahoo fails) and FRED. Raw filings go to the S3 bucket.
 3. The valuation engine picks the methods that fit the company’s type and data quality, then computes low/base/high values, scenarios and a reverse DCF.
 4. The LLM research module writes a business profile, a grounded peer set, risk-factor changes and management themes. Every claim cites a filing and section.
 
@@ -47,7 +47,7 @@ Only Ingest talks to the free data sources and only Research talks to the LLM; V
 | ORM + migrations | SQLAlchemy 2.0 + Alembic | Standard, typed, versioned schema |
 | Object storage | One private AWS S3 bucket in every environment; moto in tests | Real cloud storage from day one; tests stay offline |
 | HTTP | httpx, with retries and rate limiting | SEC asks for at most 10 requests/second |
-| Market data | yfinance | Price, price history, dividends |
+| Market data | yfinance; Tiingo as the fallback | Price, price history, dividends. Tiingo (free key) answers when Yahoo refuses, which it often does from cloud servers |
 | Config | pydantic-settings; `.env` locally, Streamlit secrets when deployed | Typed settings, no secrets in code or git |
 | Numerics | pandas, numpy, scipy (root-finding) | Reverse DCF solve, peer statistics |
 | LLM | Anthropic API, Claude Haiku 5.5 (`claude-haiku-5-5`), structured output via tool use | Cheapest current Claude model; model set per task in config |
@@ -84,7 +84,7 @@ invest-ai/
 
 ## Data sources and ingestion
 
-SEC EDGAR is the source of truth for company identity, financials and documents. yfinance supplies only market data. FRED supplies the risk-free rate. Everything is free.
+SEC EDGAR is the source of truth for company identity, financials and documents. yfinance supplies only market data, with Tiingo as the fallback when a Yahoo call fails. FRED supplies the risk-free rate. Everything is free.
 
 | Data | Source | Endpoint / call |
 | --- | --- | --- |
@@ -94,7 +94,8 @@ SEC EDGAR is the source of truth for company identity, financials and documents.
 | Filing documents | SEC Archives | `https://www.sec.gov/Archives/edgar/data/{cik}/{accession_no_dashes}/{primary_doc}` |
 | Who names this company as a competitor | EDGAR full-text search | `efts.sec.gov` full-text search API (check the current parameters before building) |
 | Price, 5y monthly prices, dividends | yfinance | `Ticker.history()`, `Ticker.dividends` |
-| S&P 500 proxy for beta | yfinance | `SPY` monthly history |
+| Price, history, dividends (fallback) | Tiingo | `https://api.tiingo.com/tiingo/daily/{ticker}/prices`: the latest daily row for the price; daily rows from a start date for monthly adjusted closes (`adjClose`) and dividends (`divCash`). Free API key, sent in a header. Used only when Yahoo fails; no shares outstanding |
+| S&P 500 proxy for beta | yfinance, else Tiingo | `SPY` monthly history, stored once and shared by every company |
 | 10-year Treasury yield | FRED | series `DGS10`, free API key |
 
 **SEC rules the code must follow**
@@ -117,7 +118,7 @@ Ingestion asks “is this fresh enough?”, not “do we have it?”. Each data 
 | Data | TTL | Refresh trigger |
 | --- | --- | --- |
 | Price | 1 day | Any request after the TTL |
-| Price history / beta | 7 days | Any request after the TTL |
+| Price history / beta | 7 days | Any request after the TTL. SPY’s history is shared by all companies; peers get no price history (their beta is not used) |
 | Risk-free rate | 1 day | Any request after the TTL |
 | XBRL financials | 7 days | A new 10-K/10-Q appears in the submissions index |
 | Filing list | 1 day | Any request after the TTL |
@@ -143,8 +144,8 @@ Postgres holds metadata, normalised financials and results. The object store hol
 | Table | Key columns | Notes |
 | --- | --- | --- |
 | `companies` | id, ticker (unique), cik (unique), name, exchange, sic, sic\_description, fiscal\_year\_end | Identity from SEC |
-| `market_snapshots` | company\_id, as\_of, price, shares\_outstanding, market\_cap, beta\_raw, beta\_adjusted | One row per fetch, so history is kept |
-| `raw_payloads` | company\_id, source, fetched\_at, storage\_uri, sha256 | companyfacts / submissions JSON stored as files |
+| `market_snapshots` | company\_id, as\_of, price, price\_source, shares\_outstanding, market\_cap, beta\_raw, beta\_adjusted | One row per fetch, so history is kept. price\_source is yahoo or tiingo |
+| `raw_payloads` | company\_id, source, fetched\_at, storage\_uri, sha256 | companyfacts / submissions / price-history JSON stored as files. company\_id is empty for shared data (SPY’s history) |
 | `financial_facts` | company\_id, line\_item, period\_start, period\_end, fiscal\_year, fiscal\_period, form, value, unit, xbrl\_tag, accession | Canonical line items, one value per period |
 | `documents` | company\_id, accession (unique), form, filed\_at, period\_of\_report, item\_codes, storage\_uri, text\_uri, sha256, sections (JSONB offsets) | 10-K, 10-Q, 8-K Ex 99.1 |
 | `valuation_runs` | company\_id, created\_at, company\_type, assumptions (JSONB), results (JSONB), code\_version | Every run is reproducible |
@@ -454,7 +455,7 @@ Every output uses structured output (Anthropic tool use with a JSON schema and a
 3. **Named by others:** use EDGAR full-text search for 10-Ks from the last 2 years that mention the company’s name near “compet”. Their filers become candidates.
 4. **Rank:** the LLM merges the candidates and returns up to 10 peers (aiming for 5–10), each with a one-line reason and which sources it came from. It may not add a company that isn’t in the candidate list, and it leaves out candidates whose business or scale makes their multiples meaningless, even if fewer than 5 remain; the multiples method then reports insufficient peers rather than a misleading value.
 5. **Validate:** every peer must resolve to a CIK and ticker in `company_tickers.json` and have XBRL financials. Drop the rest.
-6. Ingest the validated peers’ financials and market data (no documents) so the multiples method can use them.
+6. Ingest the validated peers’ financials and price (no documents and no price history) so the multiples method can use them.
 
 **Context and cost**
 
@@ -615,7 +616,7 @@ Free-plan limits change. Check them again when you deploy.
 
 - Settings come only from environment variables and secrets, so the same code runs locally and hosted. At start-up, the app copies `st.secrets` into the environment before loading settings.
 - Use `st.cache_data` for database reads in the UI, with a short TTL.
-- Yahoo often throttles requests from cloud servers. When a price fetch fails, use the last stored price and show its date.
+- Yahoo often throttles requests from cloud servers. When a Yahoo call fails, try Tiingo (when `TIINGO_API_KEY` is set). When both fail, use the last stored price and show its date; a new ticker with no price at all can’t be valued, and the app says so plainly. The price shows which source supplied it.
 - The app must work with Neon waking from idle: use SQLAlchemy `pool_pre_ping=True` and retry the first connection.
 
 ## Known limitations and open questions
@@ -632,7 +633,8 @@ These go in the README as-is. Stating them plainly is part of what makes the pro
 - yfinance is unofficial and for personal use. It can break without notice; caching softens this.
 - No earnings-call Q\&A; earnings press releases are the substitute.
 - REITs, ADRs and foreign private issuers are out of scope.
-- Yahoo often throttles cloud servers, so the deployed app may show a stored price with its date instead of a live one.
+- Yahoo often throttles or refuses cloud servers, so the deployed app relies on Tiingo as the fallback. Tiingo’s free plan is for personal use and allows about 50 requests an hour and 500 tickers a month; past that, the app shows a stored price with its date, or, for a new ticker with no price, says it can’t be valued yet. Load new tickers with the command-line tool if that happens.
+- Tiingo has no shares outstanding, so when Yahoo is down the last fallback for the share count (after SEC filings) is missing.
 - The free hosting sleeps after 12 hours without visits; the first visit after that is slow.
 - Haiku 5.5 is the cheapest model, not the strongest. The citation check catches unsupported claims, but summaries may be less nuanced than a larger model’s.
 - Local development uses a cloud database (Neon), so it needs internet, and each query has some network latency.
@@ -642,4 +644,4 @@ These go in the README as-is. Stating them plainly is part of what makes the pro
 
 - **Demo companies:** AAPL, KO, JPM, NVDA and ANT (Anthropic). Between them they show the general DCF path (AAPL), a steady dividend payer where the DCF and DDM run side by side (KO), a high-growth company where the reverse DCF matters most (NVDA), the bank path with justified P/B and peer P/B (JPM; no DDM, because its 3-year payout ratio is below the 30% minimum), and a newly listed company with limited history (ANT).
 - **Daily LLM cap:** $1.
-- **Price data:** yfinance only for now; no backup price source.
+- **Price data:** yfinance first; Tiingo as the fallback when `TIINGO_API_KEY` is set (free plan, personal use). Each price records which source supplied it.

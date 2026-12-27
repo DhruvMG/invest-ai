@@ -4,7 +4,13 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
-from invest_ai.sources.yahoo import Dividend, MarketDataError, MonthlyClose, PriceQuote
+from invest_ai.sources.market import (
+    Dividend,
+    MarketDataError,
+    MonthlyClose,
+    PriceHistory,
+    PriceQuote,
+)
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "sec"
 BUCKET = "test-bucket"
@@ -39,6 +45,8 @@ class FakeMarket:
     def __init__(self) -> None:
         self.calls = 0
         self.fail = False
+        self.source = "yahoo"
+        self.history_tickers: list[str] = []
 
     def _hit(self) -> None:
         self.calls += 1
@@ -48,20 +56,17 @@ class FakeMarket:
     def quote(self, ticker: str) -> PriceQuote:
         self._hit()
         price = PEERS[ticker][2] if ticker in PEERS else 345.67
-        return PriceQuote(price, START, "USD", 14.5e9, 5.0e12)
+        return PriceQuote(price, START, "USD", 14.5e9, 5.0e12, self.source)
 
-    def monthly_closes(self, ticker: str, years: int) -> list[MonthlyClose]:
+    def history(self, ticker: str, years: int) -> PriceHistory:
         self._hit()
+        self.history_tickers.append(ticker)
         closes, value, scale = [], 100.0, 1.5 if ticker != "SPY" else 1.0
         for i in range(72):
             y, m = 2021 + i // 12, i % 12 + 1
             value *= 1 + scale * (0.02 if i % 2 else -0.01)
             closes.append(MonthlyClose(date(y, m, 1), value))
-        return closes
-
-    def dividends(self, ticker: str) -> list[Dividend]:
-        self._hit()
-        return [Dividend(date(2026, 11, 12), 0.27)]
+        return PriceHistory(closes, [Dividend(date(2026, 11, 12), 0.27)], self.source)
 
 
 def _payload(

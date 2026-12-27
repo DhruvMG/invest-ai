@@ -1,52 +1,39 @@
 """Market data from yfinance: price, monthly adjusted closes, dividends.
 
 yfinance is unofficial and often throttled from cloud servers, so every call
-raises `MarketDataError` on failure and callers fall back to stored data.
-`MarketData` is the interface the ingestion service uses; tests pass a fake.
+raises `MarketDataError` on failure; `FallbackMarketData` then tries the next
+source. The shared types live in `invest_ai.sources.market`.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import UTC, date, datetime
-from typing import Any, Protocol
+from datetime import UTC, datetime
+from typing import Any
 
 import yfinance as yf
 
-MARKET_PROXY = "SPY"
+from invest_ai.sources.market import (
+    MARKET_PROXY,
+    Dividend,
+    MarketData,
+    MarketDataError,
+    MonthlyClose,
+    PriceHistory,
+    PriceQuote,
+)
 
+__all__ = [
+    "MARKET_PROXY",
+    "Dividend",
+    "MarketData",
+    "MarketDataError",
+    "MonthlyClose",
+    "PriceHistory",
+    "PriceQuote",
+    "YahooMarketData",
+]
 
-class MarketDataError(RuntimeError):
-    pass
-
-
-@dataclass(frozen=True)
-class PriceQuote:
-    price: float
-    as_of: datetime  # time of the quote (UTC)
-    currency: str | None
-    shares_outstanding: float | None
-    market_cap: float | None
-
-
-@dataclass(frozen=True)
-class MonthlyClose:
-    month: date  # first day of the month
-    close: float  # adjusted for splits and dividends
-
-
-@dataclass(frozen=True)
-class Dividend:
-    paid: date
-    amount: float
-
-
-class MarketData(Protocol):
-    def quote(self, ticker: str) -> PriceQuote: ...
-
-    def monthly_closes(self, ticker: str, years: int) -> list[MonthlyClose]: ...
-
-    def dividends(self, ticker: str) -> list[Dividend]: ...
+SOURCE = "yahoo"
 
 
 def _float(value: Any) -> float | None:
@@ -74,7 +61,11 @@ class YahooMarketData:
             currency=info.get("currency"),
             shares_outstanding=_float(info.get("sharesOutstanding")),
             market_cap=_float(info.get("marketCap")),
+            source=SOURCE,
         )
+
+    def history(self, ticker: str, years: int) -> PriceHistory:
+        return PriceHistory(self.monthly_closes(ticker, years), self.dividends(ticker), SOURCE)
 
     def monthly_closes(self, ticker: str, years: int) -> list[MonthlyClose]:
         try:

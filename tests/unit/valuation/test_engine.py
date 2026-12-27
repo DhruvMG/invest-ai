@@ -388,3 +388,19 @@ def test_dispersion_note() -> None:
     assert dispersion_note([ok, other]) == DISPERSION_NOTE
     assert dispersion_note([ok, close]) is None
     assert dispersion_note([ok]) is None
+
+
+def test_price_source_is_recorded() -> None:
+    yahoo = run_valuation(inputs("KO"))
+    tiingo = run_valuation(inputs("KO", market=market("KO", price_source="Tiingo")))
+
+    assert yahoo.assumptions_sources["price"] == "Yahoo 2026-12-24"
+    assert tiingo.assumptions_sources["price"] == "Tiingo 2026-12-24"
+
+
+def test_market_shares_are_labelled_with_their_source() -> None:
+    other = market("ANT", shares_outstanding=1.5e9, price_source="Other feed")
+
+    run = run_valuation(inputs("ANT", market=other))
+
+    assert run.assumptions_sources["diluted_shares"] == "Other feed shares outstanding"

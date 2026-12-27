@@ -572,8 +572,9 @@ def company_page(ticker: str) -> CompanyView | None:
     st.title(f"{company_name(view.name)} ({view.ticker})")
     st.caption(f"CIK {view.cik}{exchange} · SIC {view.sic or '—'} {view.sic_description or ''}")
     cols = st.columns(3)
-    price_date = f"as of {run.price_date}" if run.price_date else None
-    cols[0].metric("Price", money(run.company.price), price_date, delta_color="off")
+    source = view.inputs.market.price_source
+    price_note = f"{source}, as of {run.price_date}" if run.price_date else source
+    cols[0].metric("Price", money(run.company.price), price_note, delta_color="off")
     cols[1].metric(
         "Company type", COMPANY_TYPES.get(run.company_type.value, run.company_type.value)
     )

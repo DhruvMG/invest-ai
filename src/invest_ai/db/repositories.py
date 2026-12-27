@@ -69,7 +69,11 @@ def upsert_company(
 
 
 def add_raw_payload(
-    session: Session, company_id: int, source: str, fetched_at: datetime, stored: StoredObject
+    session: Session,
+    company_id: int | None,
+    source: str,
+    fetched_at: datetime,
+    stored: StoredObject,
 ) -> RawPayload:
     row = RawPayload(
         company_id=company_id,
@@ -83,10 +87,16 @@ def add_raw_payload(
     return row
 
 
-def latest_raw_payload(session: Session, company_id: int, source: str) -> RawPayload | None:
+def latest_raw_payload(session: Session, company_id: int | None, source: str) -> RawPayload | None:
+    """`company_id=None` finds shared data, such as the market proxy's history."""
+    owner = (
+        RawPayload.company_id.is_(None)
+        if company_id is None
+        else RawPayload.company_id == company_id
+    )
     return session.scalar(
         select(RawPayload)
-        .where(RawPayload.company_id == company_id, RawPayload.source == source)
+        .where(owner, RawPayload.source == source)
         .order_by(RawPayload.fetched_at.desc())
         .limit(1)
     )

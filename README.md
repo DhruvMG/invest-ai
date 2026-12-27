@@ -29,7 +29,7 @@ Four modules share one Postgres database and one S3 bucket. Each runs alone from
 
 | Folder | What it does |
 | --- | --- |
-| `src/invest_ai/sources/` | SEC EDGAR (rate-limited, at most 10 requests a second), Yahoo Finance, FRED |
+| `src/invest_ai/sources/` | SEC EDGAR (rate-limited, at most 10 requests a second), Yahoo Finance with Tiingo as the fallback, FRED |
 | `src/invest_ai/ingestion/` | Ticker resolution, freshness rules, filings and section splitting, ingestion jobs |
 | `src/invest_ai/financials/` | Maps XBRL tags to canonical line items, with fallbacks and period rules |
 | `src/invest_ai/valuation/` | Pure functions: routing, WACC, DCF, reverse DCF, multiples, DDM, justified P/B, scenarios |
@@ -39,7 +39,7 @@ Four modules share one Postgres database and one S3 bucket. Each runs alone from
 
 ## Setup (Windows, PowerShell)
 
-You need Python 3.12 or later, a Neon Postgres project (`dev` and `test` branches), an S3 bucket, a FRED API key and an Anthropic API key.
+You need Python 3.12 or later, a Neon Postgres project (`dev` and `test` branches), an S3 bucket, a FRED API key and an Anthropic API key. A free Tiingo API key is optional locally, but needed for the deployed app, because Yahoo often refuses cloud servers.
 
 ```powershell
 python -m venv .venv
@@ -120,7 +120,8 @@ The demo runs on Streamlit Community Cloud, with the Neon `production` branch an
 - yfinance is unofficial and for personal use. It can break without notice; caching softens this.
 - No earnings-call Q\&A; earnings press releases are the substitute.
 - REITs, ADRs and foreign private issuers are out of scope.
-- Yahoo often throttles cloud servers, so the deployed app may show a stored price with its date instead of a live one.
+- Yahoo often throttles or refuses cloud servers, so the deployed app relies on Tiingo as the fallback. Tiingo’s free plan is for personal use and allows about 50 requests an hour and 500 tickers a month; past that, the app shows a stored price with its date, or, for a new ticker with no price, says it can’t be valued yet. Load new tickers with the command-line tool if that happens.
+- Tiingo has no shares outstanding, so when Yahoo is down the last fallback for the share count (after SEC filings) is missing.
 - The free hosting sleeps after 12 hours without visits; the first visit after that is slow.
 - Haiku 5.5 is the cheapest model, not the strongest. The citation check catches unsupported claims, but summaries may be less nuanced than a larger model’s.
 - Local development uses a cloud database (Neon), so it needs internet, and each query has some network latency.

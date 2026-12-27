@@ -68,6 +68,7 @@ class MarketSnapshot(Base):
     beta_raw: Mapped[float | None] = mapped_column(Double)
     beta_adjusted: Mapped[float | None] = mapped_column(Double)
     beta_note: Mapped[str | None] = mapped_column(Text)  # how beta was set, or why it's 1.0
+    price_source: Mapped[str | None] = mapped_column(String(16))  # yahoo, tiingo
 
 
 class RawPayload(Base):
@@ -79,7 +80,8 @@ class RawPayload(Base):
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"))
+    # None for data shared by all companies (the SPY history used for beta).
+    company_id: Mapped[int | None] = mapped_column(ForeignKey("companies.id"))
     source: Mapped[str] = mapped_column(String(64))  # sec_companyfacts, sec_submissions, ...
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     storage_uri: Mapped[str] = mapped_column(Text)

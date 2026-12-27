@@ -91,3 +91,15 @@ def test_dividends() -> None:
         ("2026-08-10", 0.27),
         ("2026-11-12", 0.27),
     ]
+
+
+def test_history_combines_closes_and_dividends() -> None:
+    FakeTicker.history_frame = pd.DataFrame(
+        {"Close": [100.0, 101.0]}, index=pd.to_datetime(["2026-11-01", "2026-12-01"])
+    )
+    FakeTicker.dividend_series = pd.Series([0.26], index=pd.to_datetime(["2026-11-14"]))
+
+    history = YahooMarketData().history("KO", 6)
+
+    assert history.source == "yahoo"
+    assert len(history.closes) == 2 and history.dividends[0].amount == 0.26

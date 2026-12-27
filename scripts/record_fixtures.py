@@ -21,6 +21,13 @@ Records only the peer-search fixtures (3 requests):
 
 Records only companyfacts for peers that exercise XBRL fallbacks (3 requests):
 AVGO (ProfitLoss net income, summed D&A) and COKE (stale cover-page shares).
+
+    python scripts/record_fixtures.py --tiingo
+
+Records Tiingo replies for KO (2 requests, needs TIINGO_API_KEY) to
+tests/fixtures/tiingo/: the latest daily row and 6 years of daily history,
+trimmed to the fields the client reads. The key is sent in a header and never
+written to the fixtures.
 """
 
 from __future__ import annotations
@@ -41,11 +48,15 @@ from invest_ai.financials.xbrl_mapping import (
 )
 from invest_ai.sources.edgar_search import FRAMES_URL, full_text_url, sic_page_url
 from invest_ai.sources.sec_edgar import SecClient
+from invest_ai.sources.tiingo import PRICES_URL, TiingoMarketData
 
 DEMO_TICKERS = ("AAPL", "KO", "JPM", "NVDA", "ANT")
 PEER_TICKERS = ("AVGO", "COKE")
 EXTRA_TICKER_ROWS = 300
 OUT_DIR = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "sec"
+TIINGO_DIR = OUT_DIR.parent / "tiingo"
+TIINGO_TICKER = "KO"
+TIINGO_FIELDS = ("date", "close", "adjClose", "divCash")
 
 KEEP = {
     "us-gaap": {t for tags in TAGS.values() for t in tags} | DEBT_TAGS | PART_TAGS,
@@ -113,11 +124,31 @@ def record_search(client: SecClient) -> None:
     write("full_text_coca_cola.json", hits)
 
 
+def record_tiingo() -> None:
+    """Uses the client's own request code, so the fixtures match what it receives."""
+    client = TiingoMarketData.from_settings()
+    url = PRICES_URL.format(ticker=TIINGO_TICKER.lower())
+    today = date.today()
+    start = today.replace(year=today.year - 6, day=1)
+    TIINGO_DIR.mkdir(parents=True, exist_ok=True)
+    for name, params in (("latest", {}), ("history", {"startDate": start.isoformat()})):
+        rows = client._get(url, params).json()
+        trimmed = [{k: r.get(k) for k in TIINGO_FIELDS} for r in rows]
+        path = TIINGO_DIR / f"prices_{TIINGO_TICKER}_{name}.json"
+        path.write_text(json.dumps(trimmed, indent=1) + "\n", encoding="utf-8")
+        print(f"wrote {path.name}: {len(trimmed)} rows")
+    client.close()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--search", action="store_true", help="record peer-search fixtures only")
     parser.add_argument("--peers", action="store_true", help="record peer companyfacts only")
+    parser.add_argument("--tiingo", action="store_true", help="record Tiingo price fixtures only")
     args = parser.parse_args()
+    if args.tiingo:
+        record_tiingo()
+        return
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     with SecClient.from_settings() as client:
         if args.search:

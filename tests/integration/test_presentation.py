@@ -11,11 +11,12 @@ from sqlalchemy.orm import Session
 from invest_ai.db.models import ResearchOutput
 from invest_ai.ingestion.service import IngestDeps, ingest
 from invest_ai.presentation.markdown import render
-from invest_ai.presentation.pipeline import refresh_company
+from invest_ai.presentation.pipeline import PriceUnavailableError, refresh_company
 from invest_ai.presentation.services import search
 from invest_ai.presentation.view import load_view, researched_companies, revalue
 from invest_ai.research.service import research
 from invest_ai.valuation.engine import Overrides
+from tests.integration.mocks import FakeMarket
 from tests.integration.test_research import ACC, RICH_10K, FakeBackend, research_deps
 
 TODAY = date.today()
@@ -99,3 +100,19 @@ def test_search_offers_open_only_for_researched_companies(ingested: IngestDeps) 
     research("AAPL", research_deps(ingested, FakeBackend()))
 
     assert search(ingested, "AAPL")[0].loaded is True
+
+
+def test_a_failed_price_fetch_is_explained_plainly(
+    deps: IngestDeps, sec_mock: respx.MockRouter
+) -> None:
+    # On cloud hosts the price service can refuse requests; say so instead of
+    # pointing a visitor at a command-line tool.
+    market = deps.market
+    assert isinstance(market, FakeMarket)
+    market.fail = True
+
+    with pytest.raises(PriceUnavailableError, match="No share price for AAPL") as caught:
+        refresh_company("AAPL", deps, None, TODAY)
+
+    assert "invest-ai" not in str(caught.value)
+    assert "try again later" in str(caught.value)

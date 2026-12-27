@@ -24,6 +24,7 @@ from invest_ai.ingestion.service import (
     IngestDeps,
     ingest,
 )
+from invest_ai.sources.market import source_label
 from invest_ai.storage.s3 import S3Storage
 from invest_ai.valuation.engine import (
     MarketInputs,
@@ -72,6 +73,7 @@ def load_market(session: Session, company: Company, valuation_date: date) -> Mar
         beta_is_default=snapshot.beta_adjusted is not None and snapshot.beta_raw is None,
         rf=rate.value if rate else None,
         rf_date=rate.observation_date if rate else None,
+        price_source=source_label(snapshot.price_source),
     )
 
 

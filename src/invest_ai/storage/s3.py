@@ -33,6 +33,11 @@ def raw_key(cik: int, source: str, fetched_at: datetime) -> str:
     return f"raw/{cik}/{source}/{fetched_at.strftime('%Y%m%dT%H%M%SZ')}.json"
 
 
+def shared_raw_key(source: str, fetched_at: datetime) -> str:
+    """Raw data not tied to one company, such as the market proxy's history."""
+    return f"raw/shared/{source}/{fetched_at.strftime('%Y%m%dT%H%M%SZ')}.json"
+
+
 def filing_key(cik: int, form: str, accession: str, document: str) -> str:
     return f"filings/{cik}/{form.replace('/', '-')}/{accession}/{document}"
 

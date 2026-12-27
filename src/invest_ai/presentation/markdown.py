@@ -266,6 +266,7 @@ def render(view: CompanyView) -> str:
     notes = _Footnotes()
     company_type = COMPANY_TYPES.get(run.company_type.value, run.company_type.value)
     price_date = f" on {run.price_date:%Y-%m-%d}" if run.price_date else ""
+    price_date += f" (from {view.inputs.market.price_source})"
     sector = f", SIC {view.sic} ({view.sic_description})" if view.sic else ""
     lines = [
         f"# {company_name(view.name)} ({view.ticker})",

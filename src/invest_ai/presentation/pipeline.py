@@ -11,11 +11,15 @@ from dataclasses import dataclass
 from datetime import date
 
 from invest_ai.ingestion.service import IngestDeps, IngestResult, ingest
-from invest_ai.ingestion.valuation_inputs import value
+from invest_ai.ingestion.valuation_inputs import NotIngestedError, value
 from invest_ai.research.llm import LlmBackend
 from invest_ai.research.service import ResearchDeps, ResearchReport, research
 
 STAGES = ("ingest", "value", "research")
+
+
+class PriceUnavailableError(RuntimeError):
+    """The price fetch failed and no price is stored, so the company can't be valued."""
 
 
 @dataclass
@@ -39,7 +43,17 @@ def refresh_company(
     stage("ingest")
     ingested = ingest(ticker, deps)
     stage("value")
-    _, run_id = value(ticker, deps, valuation_date)
+    try:
+        _, run_id = value(ticker, deps, valuation_date)
+    except NotIngestedError as exc:
+        price_warnings = [w for w in ingested.warnings if w.startswith("price:")]
+        if not price_warnings:
+            raise
+        raise PriceUnavailableError(
+            f"No share price for {ticker}: the price service did not answer "
+            f"({price_warnings[0].removeprefix('price: ')}). Its filings were saved, "
+            "but it can't be valued without a price. Please try again later."
+        ) from exc
     result = PipelineResult(ticker, ingested, run_id)
     if backend is not None:
         stage("research")

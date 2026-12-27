@@ -12,6 +12,8 @@ from sqlalchemy.orm import Session
 
 from invest_ai.db.models import Document, FinancialFact, IngestionJob, MarketSnapshot
 from invest_ai.ingestion.service import IngestDeps, IngestError, ingest, latest_rate_on
+from invest_ai.ingestion.valuation_inputs import value
+from invest_ai.sources.market import FallbackMarketData
 from tests.integration.mocks import FakeMarket, submissions
 
 
@@ -146,3 +148,68 @@ def test_storage_failure_fails_the_job_cleanly(deps: IngestDeps, session: Sessio
     job = session.scalars(select(IngestionJob).where(IngestionJob.ticker == "AAPL")).one()
     assert job.status == "failed" and "AccessDenied" in (job.error or "")
     assert job.company_id is not None  # the company was saved before the upload failed
+
+
+class RefusingMarket(FakeMarket):
+    """Yahoo as seen from a cloud server: every call is refused."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.fail = True
+
+
+def test_tiingo_supplies_the_price_when_yahoo_refuses(
+    deps: IngestDeps, sec_mock: respx.MockRouter, session: Session
+) -> None:
+    tiingo = FakeMarket()
+    tiingo.source = "tiingo"
+    deps.market = FallbackMarketData([("yahoo", RefusingMarket()), ("tiingo", tiingo)])
+
+    result = ingest("AAPL", deps)
+
+    assert actions(result)["price"] == "fetched"
+    snap = session.scalars(select(MarketSnapshot)).one()
+    assert snap.price_source == "tiingo"
+    assert snap.beta_note is not None and snap.beta_note.endswith("prices from Tiingo")
+    run, _ = value("AAPL", deps, date(2026, 12, 25))
+    assert run.assumptions_sources["price"].startswith("Tiingo ")
+
+
+def test_both_sources_failing_names_each_reason(
+    deps: IngestDeps, sec_mock: respx.MockRouter
+) -> None:
+    deps.market = FallbackMarketData([("yahoo", RefusingMarket()), ("tiingo", RefusingMarket())])
+
+    result = ingest("AAPL", deps)
+
+    assert actions(result)["price"] == "failed"
+    price_warning = next(w for w in result.warnings if w.startswith("price:"))
+    assert "Yahoo: Too Many Requests" in price_warning
+    assert "Tiingo: Too Many Requests" in price_warning
+
+
+def test_spy_history_is_fetched_once_for_all_companies(
+    deps: IngestDeps, sec_mock: respx.MockRouter
+) -> None:
+    market = deps.market
+    assert isinstance(market, FakeMarket)
+    sec_mock.get(url__regex=r"/Archives/edgar/data/21344/.+").respond(
+        text="<p>Item 1. Business</p>"
+    )
+
+    ingest("AAPL", deps)
+    ingest("KO", deps)
+
+    assert market.history_tickers.count("SPY") == 1
+    assert market.history_tickers.count("AAPL") == market.history_tickers.count("KO") == 1
+
+
+def test_peers_get_a_price_but_no_history(deps: IngestDeps, sec_mock: respx.MockRouter) -> None:
+    market = deps.market
+    assert isinstance(market, FakeMarket)
+
+    result = ingest("KO", deps, include_documents=False)
+
+    assert actions(result)["price"] == "fetched"
+    assert actions(result)["price history"] == "skipped"
+    assert market.history_tickers == []

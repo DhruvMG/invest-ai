@@ -6,4 +6,6 @@ app share these, so both always show the same thing.
 """
 
 DISCLAIMER = "For educational purposes only. Not investment advice."
-DATA_SOURCES = "SEC EDGAR (filings and XBRL financials), Yahoo Finance (prices), FRED (DGS10)"
+DATA_SOURCES = (
+    "SEC EDGAR (filings and XBRL financials), Yahoo Finance or Tiingo (prices), FRED (DGS10)"
+)

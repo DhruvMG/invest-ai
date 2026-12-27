@@ -59,12 +59,13 @@ MULTIPLE_FOR_METHOD = {
 class MarketInputs:
     price: float
     price_date: date | None
-    shares_outstanding: float | None  # Yahoo; last fallback for diluted shares
+    shares_outstanding: float | None  # from the price source; last fallback for diluted shares
     beta: float | None  # Blume-adjusted, from stored price history
     beta_note: str | None
     rf: float | None  # DGS10 on (or before) the valuation date, as a decimal
     rf_date: date | None
     beta_is_default: bool = False  # True when history was too short and beta was set to 1.0
+    price_source: str = "Yahoo"  # who supplied the price: Yahoo, or Tiingo as the fallback
 
 
 @dataclass(frozen=True)
@@ -244,7 +245,8 @@ def _diluted_shares(ctx: _Context) -> tuple[float | None, str]:
         label = "XBRL cover-page shares outstanding" if tag.startswith("Entity") else "XBRL diluted"
         return ttm.value, label
     if ctx.inputs.market.shares_outstanding:
-        return ctx.inputs.market.shares_outstanding, "Yahoo shares outstanding"
+        market = ctx.inputs.market
+        return market.shares_outstanding, f"{market.price_source} shares outstanding"
     return None, "not available"
 
 
@@ -556,7 +558,9 @@ def run_valuation(inputs: ValuationInputs) -> ValuationRun:
         company=company,
         assumptions=a,
         assumptions_sources={
-            "price": f"Yahoo {inputs.market.price_date}" if inputs.market.price_date else "Yahoo",
+            "price": " ".join(
+                str(part) for part in (inputs.market.price_source, inputs.market.price_date) if part
+            ),
             "diluted_shares": shares_source,
             "net_debt": debt_note,
             "eps_ttm": eps_source,

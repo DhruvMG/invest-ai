@@ -4,7 +4,7 @@ Steps, in order: resolve, filing list, XBRL financials, documents, risk-free
 rate, price history and beta, price. Each step reports whether it used stored
 data ("cached") or went to the source ("fetched"). The job row records the
 current step; a background thread updates its heartbeat every 30 seconds.
-Market data failures (Yahoo, FRED) are warnings: stored data is kept.
+Market data and FRED failures are warnings: stored data is kept.
 """
 
 from __future__ import annotations
@@ -43,22 +43,25 @@ from invest_ai.ingestion.freshness import Clock, DataKind, is_fresh, utc_now, xb
 from invest_ai.ingestion.resolver import TickerDirectory, default_directory
 from invest_ai.ingestion.text_extract import html_to_text, split_sections
 from invest_ai.sources.fred import FredClient, FredError
-from invest_ai.sources.sec_edgar import SecClient, SecError
-from invest_ai.sources.yahoo import (
+from invest_ai.sources.market import (
     MARKET_PROXY,
     MarketData,
     MarketDataError,
     MonthlyClose,
-    YahooMarketData,
+    PriceHistory,
+    default_market,
+    source_label,
 )
-from invest_ai.storage.s3 import S3Storage, filing_key, raw_key, text_key
+from invest_ai.sources.sec_edgar import SecClient, SecError
+from invest_ai.storage.s3 import S3Storage, filing_key, raw_key, shared_raw_key, text_key
 from invest_ai.valuation.wacc import BetaEstimate
 
 logger = logging.getLogger(__name__)
 
 SOURCE_SUBMISSIONS = "sec_submissions"
 SOURCE_COMPANYFACTS = "sec_companyfacts"
-SOURCE_MARKET = "yahoo_history"
+SOURCE_MARKET = "yahoo_history"  # name kept for stored rows; the payload records its source
+SOURCE_MARKET_PROXY = "market_proxy_history"  # shared by all companies
 RF_SERIES = "DGS10"
 RF_FIRST_FETCH_YEARS = 5
 RF_OVERLAP = timedelta(days=10)  # re-fetch recent days in case FRED revised them
@@ -113,7 +116,7 @@ def default_deps() -> IngestDeps:
         session_factory=sessionmaker(bind=engine, expire_on_commit=False),
         sec=sec,
         storage=S3Storage.from_settings(settings),
-        market=YahooMarketData(),
+        market=default_market(),
         fred=fred,
         tickers=default_directory(sec),
     )
@@ -153,7 +156,7 @@ def ingest(
     ticker: str, deps: IngestDeps, refresh: bool = False, include_documents: bool = True
 ) -> IngestResult:
     """Ingest one ticker. Peers use `include_documents=False`: financials and
-    market data only (SPEC.md peer pipeline, step 6)."""
+    price only, no documents or price history (SPEC.md peer pipeline, step 6)."""
     with deps.session_factory() as session:
         now = deps.clock()
         repo.fail_stale_jobs(session, now)
@@ -192,6 +195,7 @@ class _Run:
     company: Company | None = None
     filings: list[Filing] = field(default_factory=list)
     beta: BetaEstimate | None = None
+    history_source: str | None = None
 
     @property
     def now(self) -> datetime:
@@ -220,7 +224,10 @@ class _Run:
         else:
             self.report("documents", "skipped", "peer: financials and market data only")
         self.risk_free()
-        self.price_history()
+        if self.include_documents:
+            self.price_history()
+        else:
+            self.report("price history", "skipped", "peer: price only (beta is not used)")
         self.price()
 
     @property
@@ -408,22 +415,24 @@ class _Run:
             return
         ticker = self.company_row.ticker
         try:
-            stock = self.deps.market.monthly_closes(ticker, PRICE_HISTORY_YEARS)
-            market = self.deps.market.monthly_closes(MARKET_PROXY, PRICE_HISTORY_YEARS)
-            dividends = self.deps.market.dividends(ticker)
+            stock = self.deps.market.history(ticker, PRICE_HISTORY_YEARS)
+            market, market_source = self.market_proxy_closes()
         except MarketDataError as exc:
             self.result.warnings.append(f"price history: {exc}; keeping stored beta")
             self.report("price history", "failed", str(exc))
             return
-        self.beta = beta_from_closes(stock, market, self.now.date())
+        self.beta = beta_from_closes(stock.closes, market, self.now.date())
+        self.history_source = stock.source
         self.store_raw(
             SOURCE_MARKET,
             {
                 "ticker": ticker,
-                "closes": _closes_json(stock),
+                "source": stock.source,
+                "closes": _closes_json(stock.closes),
                 "market_proxy": MARKET_PROXY,
+                "market_source": market_source,
                 "market_closes": _closes_json(market),
-                "dividends": [[d.paid.isoformat(), d.amount] for d in dividends],
+                "dividends": [[d.paid.isoformat(), d.amount] for d in stock.dividends],
             },
         )
         snapshot = repo.latest_market_snapshot(self.session, self.company_row.id)
@@ -434,14 +443,45 @@ class _Run:
         self.report(
             "price history",
             "fetched",
-            f"{len(stock)} monthly closes; beta {self.beta.adjusted.value:.2f}",
+            f"{len(stock.closes)} monthly closes from {source_label(stock.source)}; "
+            f"beta {self.beta.adjusted.value:.2f}",
         )
+
+    def market_proxy_closes(self) -> tuple[list[MonthlyClose], str]:
+        """SPY's monthly closes, shared by every company for 7 days."""
+        row = repo.latest_raw_payload(self.session, None, SOURCE_MARKET_PROXY)
+        if (
+            not self.refresh
+            and row is not None
+            and is_fresh(DataKind.PRICE_HISTORY, row.fetched_at, self.now)
+        ):
+            payload = json.loads(self.deps.storage.get(row.storage_uri))
+            closes = [MonthlyClose(date.fromisoformat(m), c) for m, c in payload["closes"]]
+            return closes, str(payload["source"])
+        history: PriceHistory = self.deps.market.history(MARKET_PROXY, PRICE_HISTORY_YEARS)
+        fetched_at = self.now
+        stored = self.deps.storage.put(
+            shared_raw_key(SOURCE_MARKET_PROXY, fetched_at),
+            json.dumps(
+                {
+                    "ticker": MARKET_PROXY,
+                    "source": history.source,
+                    "closes": _closes_json(history.closes),
+                }
+            ).encode(),
+            "application/json",
+        )
+        repo.add_raw_payload(self.session, None, SOURCE_MARKET_PROXY, fetched_at, stored)
+        return history.closes, history.source
 
     def _apply_beta(self, snapshot: Any) -> None:
         assert self.beta is not None
         snapshot.beta_raw = self.beta.raw
         snapshot.beta_adjusted = self.beta.adjusted.value
-        snapshot.beta_note = self.beta.adjusted.note
+        note = self.beta.adjusted.note
+        if self.history_source is not None:
+            note = f"{note}; prices from {source_label(self.history_source)}"
+        snapshot.beta_note = note
 
     def price(self) -> None:
         self.begin("price")
@@ -478,11 +518,15 @@ class _Run:
             beta_raw=latest.beta_raw if latest else None,
             beta_adjusted=latest.beta_adjusted if latest else None,
             beta_note=latest.beta_note if latest else None,
+            price_source=quote.source,
         )
         if self.beta is not None:
             self._apply_beta(snapshot)
         self.session.commit()
-        self.report("price", "fetched", f"{quote.price:.2f} {quote.currency or ''}".strip())
+        currency = f" {quote.currency}" if quote.currency else ""
+        self.report(
+            "price", "fetched", f"{quote.price:.2f}{currency} from {source_label(quote.source)}"
+        )
 
 
 def _all_facts(normalized: NormalizedFinancials) -> list[Any]:

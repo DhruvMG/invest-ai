@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 from invest_ai.presentation import DISCLAIMER
 from invest_ai.presentation.markdown import render
 from invest_ai.presentation.research import STALE_EXPLAINER
@@ -79,3 +81,13 @@ def test_company_without_methods() -> None:
 
     assert "No valuation method could run for this company." in text
     assert "limited history" in text
+
+
+def test_report_names_the_price_source() -> None:
+    view = make_view()
+    tiingo = replace(
+        view, inputs=replace(view.inputs, market=replace(view.inputs.market, price_source="Tiingo"))
+    )
+
+    assert "(from Yahoo)" in render(view)
+    assert "(from Tiingo)" in render(tiingo)

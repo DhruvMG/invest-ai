@@ -39,6 +39,7 @@ class Settings(BaseSettings):
     # Data sources
     sec_user_agent: str | None = None
     fred_api_key: SecretStr | None = None
+    tiingo_api_key: SecretStr | None = None  # backup price source; Yahoo only when unset
 
     # LLM. No temperature setting: current Claude models reject one, and repeat
     # requests are served from the research_outputs cache instead.
